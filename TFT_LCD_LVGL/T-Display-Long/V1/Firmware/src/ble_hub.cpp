@@ -2,6 +2,7 @@
 // proxy (continuous scan published over MQTT + GATT client polling
 // settings().bleProxyMacs). See ble_hub.h for the topic layout.
 #include "ble_hub.h"
+#include <esp_heap_caps.h>
 
 #include <BLEDevice.h>
 #include <ArduinoJson.h>
@@ -372,7 +373,9 @@ void BleHub::pushReadings(const Readings& r) {
 }
 
 void BleHub::publishAdvSnapshot() {
-  static char body[4600];
+  static char* body = (char*)heap_caps_malloc(4600, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  static char bodyFallback[4600];
+  if (body == nullptr) body = bodyFallback;
   JsonDocument doc;
   doc["id"] = network().deviceId();
   JsonArray devs = doc["devs"].to<JsonArray>();

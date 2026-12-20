@@ -194,9 +194,9 @@ void WxIcon::set(int wmo, bool day) {
   draw(phase_);
 }
 
-void WxIcon::animate(uint32_t nowMs) {
+void WxIcon::animate(uint32_t nowMs, uint32_t periodMs) {
   if (box_ == nullptr || code_ < 0) return;
-  int phase = (int)((nowMs / 220) % 3);
+  int phase = (int)((nowMs / periodMs) % 3);
   if (phase == phase_) return;
   phase_ = phase;
   draw(phase_);

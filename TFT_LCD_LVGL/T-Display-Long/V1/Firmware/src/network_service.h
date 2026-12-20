@@ -30,6 +30,10 @@ class NetworkService {
   void forgetWifi();
   // Captive-portal login status: 0 idle, 1 online, 2 login ok, 3 failed.
   int portalState() const { return (int)captive().state(); }
+  // Temporarily free the MQTT-over-TLS session's mbedTLS buffers so an
+  // HTTPS fetch can do its handshake on this RAM-tight chip.
+  void tlsBorrow();
+  void tlsRelease();
 
  private:
   void startAp();
@@ -81,6 +85,7 @@ class NetworkService {
   bool updateKnown_ = false;
   bool installRequested_ = false;
   bool updating_ = false;
+  bool tlsBorrowed_ = false;
   uint32_t lastMqttTryMs_ = 0;
   uint32_t lastStateMs_ = 0;
   uint32_t lastResyncMs_ = 0;

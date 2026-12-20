@@ -474,6 +474,22 @@ void NetworkService::onStaReady() {
   stopAp();
 }
 
+void NetworkService::tlsBorrow() {
+  const Settings& cfg = settings();
+  if (cfg.mqttPort != 8883) return;  // plain MQTT holds no TLS buffers
+  tlsBorrowed_ = true;
+  // The main loop notices the flag and drops the TLS session (never
+  // touch the MQTT client from another task).
+  uint32_t start = millis();
+  while (mqtt_.connected() && millis() - start < 3000) delay(10);
+}
+
+void NetworkService::tlsRelease() {
+  if (!tlsBorrowed_) return;
+  tlsBorrowed_ = false;
+  lastMqttTryMs_ = 0;  // reconnect on the next loop pass
+}
+
 void NetworkService::connectMqtt() {
   EvScope scope("mqtt-connect", 500);
   if (!mqttConfigured() || !wifiConnected()) return;
@@ -495,7 +511,16 @@ void NetworkService::connectMqtt() {
   mqtt_.setServer(cfg.mqttHost, cfg.mqttPort);
   Serial.printf("MQTT connecting to %s:%u\n", cfg.mqttHost, cfg.mqttPort);
   bool ok;
-  if (cfg.mqttUser[0]) {
+  if (cfg.mqttPort == 8883) {
+    // Serialise the TLS handshake with the news/quote/update fetches.
+    TlsGuard tls(1500);
+    if (!tls.ok()) return;  // retry on the next loop pass
+    if (cfg.mqttUser[0]) {
+      ok = mqtt_.connect(deviceId_, cfg.mqttUser, cfg.mqttPass, statusTopic_, 1, true, "offline");
+    } else {
+      ok = mqtt_.connect(deviceId_, statusTopic_, 1, true, "offline");
+    }
+  } else if (cfg.mqttUser[0]) {
     ok = mqtt_.connect(deviceId_, cfg.mqttUser, cfg.mqttPass, statusTopic_, 1, true, "offline");
   } else {
     ok = mqtt_.connect(deviceId_, statusTopic_, 1, true, "offline");
@@ -1790,7 +1815,13 @@ void NetworkService::loop() {
   }
 
   if (wifiConnected() && mqttConfigured()) {
-    if (!mqtt_.connected()) {
+    if (tlsBorrowed_) {
+      // An HTTPS fetch is borrowing the TLS RAM: keep the session down.
+      if (mqtt_.connected()) {
+        mqtt_.disconnect();
+        mqttTlsClient_.stop();
+      }
+    } else if (!mqtt_.connected()) {
       // TLS handshakes are heap-tight on this chip; retrying every 5 s
       // thrashes the heap, so back off to 30 s on port 8883.
       uint32_t retryMs = settings().mqttPort == 8883 ? 30000UL : 5000UL;

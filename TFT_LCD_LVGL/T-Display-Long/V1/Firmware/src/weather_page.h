@@ -21,9 +21,13 @@ class WeatherPage {
   // Cheap when nothing changed, so it can be called every second.
   void refresh(uint8_t tempUnit, bool clock24h, const char* ip);
   // Drives the hero/detail icon animation phases; cheap no-op most calls.
-  void tickAnim(uint32_t nowMs) {
-    icon_.animate(nowMs);
-    for (auto& r : rows_) r.icon.animate(nowMs);
+  // Hidden pages do not animate (each phase redraw rebuilds LVGL objects).
+  void tickAnim(uint32_t nowMs, bool pageVisible) {
+    if (pageVisible) {
+      icon_.animate(nowMs);
+      // Small forecast-row icons animate at half rate.
+      for (auto& r : rows_) r.icon.animate(nowMs, 440);
+    }
     if (detailBuilt_ && detailVisible_) dIcon_.animate(nowMs);
   }
   void onDetailHidden() { detailVisible_ = false; }

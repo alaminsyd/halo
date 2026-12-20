@@ -10,6 +10,8 @@
 #include "event_log.h"
 #include "network_service.h"
 #include "pages_ca.h"
+#include "tls_lock.h"
+#include <esp_heap_caps.h>
 
 namespace {
 NewsService g_news;
@@ -88,6 +90,18 @@ String stripTags(const String& in) {
 bool httpsGet(const char* url, String& body, int timeoutMs) {
   for (int attempt = 0; attempt < 2; attempt++) {
     if (attempt > 0) delay(2000);
+    // One TLS handshake at a time: mbedTLS needs a large contiguous
+    // internal block; competing with MQTT's TLS connect or the update
+    // check starves both.
+    TlsGuard tls(25000);
+    if (!tls.ok()) {
+      evlog("NEWS tls busy %s attempt=%d", url, attempt);
+      continue;
+    }
+    struct TlsBorrowed {
+      TlsBorrowed() { network().tlsBorrow(); }
+      ~TlsBorrowed() { network().tlsRelease(); }
+    } borrowed;
     WiFiClientSecure client;
     if (attempt == 0) {
       client.setCACert(kPagesCa);
@@ -154,16 +168,24 @@ void NewsService::run() {
         state_ = NewsState::NoWifi;
       } else {
         state_ = NewsState::Loading;
-        // Static: these exceed what fits comfortably alongside call
-        // frames on the 12 KB task stack.
-        static NewsItem au[kTopNews];
-        static NewsItem world[kTopNews];
+        // PSRAM: these are large and used once per fetch; keeping them
+        // out of internal RAM leaves contiguous space for TLS handshakes.
+        static NewsItem* au = (NewsItem*)heap_caps_calloc(kTopNews, sizeof(NewsItem), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+        static NewsItem* world = (NewsItem*)heap_caps_calloc(kTopNews, sizeof(NewsItem), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+        if (au == nullptr || world == nullptr) {
+          static NewsItem auFallback[kTopNews];
+          static NewsItem wFallback[kTopNews];
+          if (au == nullptr) au = auFallback;
+          if (world == nullptr) world = wFallback;
+        }
         bool okAu = fetchFeed("https://news.google.com/rss/search?q=site:abc.net.au&hl=en-AU&gl=AU&ceid=AU:en", "ABC", au, kTopNews);
         bool okWorld = fetchFeed("https://news.google.com/rss/headlines/section/topic/WORLD/edition/AU:en", "World", world, kTopNews);
         if (okAu || okWorld) {
           // Merge newest-first feeds into one top-6 list, interleaving
           // Australian and international stories regardless of origin.
-          static NewsData next;
+          static NewsData* nextP = (NewsData*)heap_caps_calloc(1, sizeof(NewsData), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+          static NewsData nextFallback;
+          NewsData& next = nextP != nullptr ? *nextP : nextFallback;
           next = data_;
           int li = 0, wi = 0, out = 0;
           while (out < kTopNews && (li < kTopNews || wi < kTopNews)) {
@@ -199,8 +221,13 @@ void NewsService::run() {
     if ((quoteWanted_ || lastQuoteMs_ == 0 || now - lastQuoteMs_ >= kQuoteMs) &&
         network().wifiConnected()) {
       quoteWanted_ = false;
-      lastQuoteMs_ = now;
-      fetchQuote();
+      if (fetchQuote()) {
+        lastQuoteMs_ = now;
+      } else {
+        // TLS handshakes are heap-tight at boot (MQTT connect competes);
+        // retry in ~60 s instead of leaving the page blank for 10 min.
+        lastQuoteMs_ = now - kQuoteMs + 60000UL;
+      }
     }
     vTaskDelay(pdMS_TO_TICKS(30000));
   }

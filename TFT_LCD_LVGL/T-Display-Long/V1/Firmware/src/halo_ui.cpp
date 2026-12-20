@@ -1616,7 +1616,7 @@ void HaloUi::loop(const UiStatus& status) {
   }
   if (status.readings == nullptr) return;
   uint32_t now = millis();
-  weatherPage_.tickAnim(now);
+  weatherPage_.tickAnim(now, page_ == kWeatherPage);
   bool readingChanged = status.readings->updatedMs != lastReadingMs_;
   bool unitChanged = status.tempUnit != lastUnit_;
   bool linkChanged = status.wifi != lastWifi_ || status.mqtt != lastMqtt_;

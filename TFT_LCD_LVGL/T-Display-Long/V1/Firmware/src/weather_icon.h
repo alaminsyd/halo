@@ -12,7 +12,7 @@ class WxIcon {
   void set(int wmo, bool day);
   // Redraws with the next animation phase (sun rays rotate, drops fall,
   // clouds drift). Cheap no-op between phase ticks.
-  void animate(uint32_t nowMs);
+  void animate(uint32_t nowMs, uint32_t periodMs = 220);
   lv_obj_t* obj() const { return box_; }
 
  private:

@@ -93,7 +93,9 @@ void emit(bool store, bool notable, const char* fmt, va_list ap) {
 }
 
 void saveToFlash() {
-  static char tail[kSaveBytes];
+  static char* tailP = (char*)heap_caps_malloc(kSaveBytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  static char tailFallback[kSaveBytes];
+  char* tail = tailP != nullptr ? tailP : tailFallback;
   size_t n = ringRead(tail, sizeof(tail) - 1);
   // Start at a line boundary so the saved text is not cut mid-line.
   size_t skip = 0;
@@ -164,7 +166,9 @@ void evlogTick() {
 }
 
 void evlogDump(String& out) {
-  static char buf[kRingBytes + 1];
+  static char* bufP = (char*)heap_caps_malloc(kRingBytes + 1, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  static char bufFallback[kRingBytes + 1];
+  char* buf = bufP != nullptr ? bufP : bufFallback;
   size_t n = ringRead(buf, kRingBytes);
   buf[n] = 0;
   out += "## ring (RTC memory, survives resets, oldest first)\n";
@@ -174,7 +178,9 @@ void evlogDump(String& out) {
   if (p.begin("evlog", true)) {
     size_t len = p.getBytesLength("tail");
     if (len > 0 && len <= kSaveBytes) {
-      static char saved[kSaveBytes + 1];
+      static char* savedP = (char*)heap_caps_malloc(kSaveBytes + 1, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+      static char savedFallback[kSaveBytes + 1];
+      char* saved = savedP != nullptr ? savedP : savedFallback;
       p.getBytes("tail", saved, len);
       saved[len] = 0;
       out += saved;
