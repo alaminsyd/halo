@@ -32,13 +32,17 @@ volatile uint32_t g_loopBeatMs = 0;
 // loop leaves no log line, so a second task logs the stage and restarts.
 // The RTC ring survives a software reset, so the HANG line is readable after.
 void loopDogTask(void*) {
+  uint32_t heldSecs = 0;
   for (;;) {
     vTaskDelay(pdMS_TO_TICKS(1000));
-    if (evlogWatchdogHeld()) continue;
+    if (evlogWatchdogHeld()) heldSecs++;
+    else heldSecs = 0;
     uint32_t beat = g_loopBeatMs;
     if (beat == 0) continue;
     uint32_t stalled = millis() - beat;
-    if (stalled > 60000UL) {
+    // A held op (TLS connect ≤120 s, OTA download) may stall the loop without
+    // being a hang; only give up holding after 10 minutes.
+    if (stalled > 180000UL && (!evlogWatchdogHeld() || heldSecs > 600)) {
       evlog("HANG loop stalled %lums stage=%u heap=%u min=%u intmax=%u mqtt=%d wifi=%d up=%lu",
             (unsigned long)stalled, (unsigned)ring().stage(), (unsigned)ESP.getFreeHeap(),
             (unsigned)ESP.getMinFreeHeap(),
@@ -86,7 +90,7 @@ void setup() {
   newsSvc().begin();
   pinMode(PIN_BOOT, INPUT_PULLUP);
   displayPump();
-  xTaskCreatePinnedToCore(loopDogTask, "loopdog", 3072, nullptr, 1, nullptr, 0);
+  xTaskCreatePinnedToCore(loopDogTask, "loopdog", 2048, nullptr, 1, nullptr, 0);
 }
 
 void loop() {

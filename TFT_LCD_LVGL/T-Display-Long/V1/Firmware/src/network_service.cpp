@@ -517,11 +517,15 @@ void NetworkService::connectMqtt() {
     // Serialise the TLS handshake with the news/quote/update fetches.
     TlsGuard tls(1500);
     if (!tls.ok()) return;  // retry on the next loop pass
+    // WiFiClientSecure's handshake timeout is 120 s: this blocking connect is
+    // the main loop's longest legitimate stall, so pause the hang watchdog.
+    evlogWatchdogHold(true);
     if (cfg.mqttUser[0]) {
       ok = mqtt_.connect(deviceId_, cfg.mqttUser, cfg.mqttPass, statusTopic_, 1, true, "offline");
     } else {
       ok = mqtt_.connect(deviceId_, statusTopic_, 1, true, "offline");
     }
+    evlogWatchdogHold(false);
   } else if (cfg.mqttUser[0]) {
     ok = mqtt_.connect(deviceId_, cfg.mqttUser, cfg.mqttPass, statusTopic_, 1, true, "offline");
   } else {
