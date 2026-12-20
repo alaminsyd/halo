@@ -37,6 +37,9 @@ class HaloUi {
   void buildWeather(lv_obj_t* tile);
   void buildDetailOverlay();
   void hideWeatherDetail();
+  void buildReportOverlay();
+  void hideReport();
+  void openWeatherReport(int day);
   void openWeatherDetail(int day);
   void buildAir(lv_obj_t* tile);
   void buildGases(lv_obj_t* tile);
@@ -98,6 +101,7 @@ class HaloUi {
   static constexpr int kSettings3Page = 6;
   static constexpr int kSettings4Page = 7;
   static constexpr int kOverlaySlot = 8;  // detail overlay header icons
+  static constexpr int kReportSlot = 9;   // written-report overlay header icons
   lv_obj_t* tiles_[kPages] = {};
   lv_obj_t* dots_[kPages] = {};
   WeatherPage weatherPage_;
@@ -111,11 +115,12 @@ class HaloUi {
   bool lastMqtt_ = false;
   uint8_t lastUnit_ = 255;
 
-  lv_obj_t* timeLabel_[kPages + 1] = {};
-  lv_obj_t* wifiIcon_[kPages + 1] = {};
-  lv_obj_t* mqttIcon_[kPages + 1] = {};
-  lv_obj_t* bleIcon_[kPages + 1] = {};
+  lv_obj_t* timeLabel_[kPages + 2] = {};
+  lv_obj_t* wifiIcon_[kPages + 2] = {};
+  lv_obj_t* mqttIcon_[kPages + 2] = {};
+  lv_obj_t* bleIcon_[kPages + 2] = {};
   lv_obj_t* detailOverlay_ = nullptr;
+  lv_obj_t* reportOverlay_ = nullptr;
   lv_obj_t* aqiValue_ = nullptr;
   lv_obj_t* aqiCat_ = nullptr;
   lv_obj_t* aqiRail_ = nullptr;

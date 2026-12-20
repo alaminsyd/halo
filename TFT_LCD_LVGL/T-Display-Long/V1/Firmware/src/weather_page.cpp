@@ -1,6 +1,7 @@
 #include "weather_page.h"
 
 #include <ctype.h>
+#include <cstdarg>
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -452,6 +453,23 @@ void WeatherPage::buildDetailOverlay(lv_obj_t* tile) {
   lv_obj_set_style_text_align(dSun_, LV_TEXT_ALIGN_CENTER, 0);
   lv_obj_set_width(dSun_, LV_PCT(100));
 
+  lv_obj_t* reportBtn = lv_obj_create(tile);
+  lv_obj_set_width(reportBtn, lv_pct(100));
+  lv_obj_set_height(reportBtn, 48);
+  lv_obj_set_style_radius(reportBtn, 14, 0);
+  lv_obj_set_style_border_width(reportBtn, 0, 0);
+  lv_obj_set_style_pad_all(reportBtn, 0, 0);
+  lv_obj_set_style_shadow_width(reportBtn, 0, 0);
+  lv_obj_set_style_bg_color(reportBtn, hex(0x2C3544), LV_PART_MAIN);
+  lv_obj_set_style_bg_opa(reportBtn, LV_OPA_COVER, LV_PART_MAIN);
+  lv_obj_clear_flag(reportBtn, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_add_flag(reportBtn, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_add_event_cb(reportBtn, WeatherPage::onReportTap, LV_EVENT_CLICKED,
+                      (void*)(intptr_t)-1);
+  lv_obj_t* reportMark = label(reportBtn, "WRITTEN REPORT", &lv_font_montserrat_14, kText);
+  lv_obj_center(reportMark);
+  lv_obj_clear_flag(reportMark, LV_OBJ_FLAG_CLICKABLE);
+
   lv_obj_t* grid = card(tile, LV_PCT(100), 452, 16, 8);
   lv_obj_set_flex_flow(grid, LV_FLEX_FLOW_COLUMN);
   lv_obj_set_flex_align(grid, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
@@ -564,4 +582,98 @@ void WeatherPage::showDetailFor(const WxData& d, uint8_t unit, bool clock24h, in
       lv_label_set_text(cl.rain, "");
     }
   }
+}
+
+void WeatherPage::onReportTap(lv_event_t* e) {
+  if (self_ == nullptr) return;
+  int day = (int)(intptr_t)lv_event_get_user_data(e);
+  self_->openReport(day >= 0 ? day : self_->shownDay_);
+}
+
+void WeatherPage::buildReport(lv_obj_t* tile) {
+  lv_obj_t* summary = card(tile, LV_PCT(100), 52, 12, 10);
+  lv_obj_set_flex_flow(summary, LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_flex_align(summary, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  rTitle_ = label(summary, "FORECAST REPORT", &lv_font_montserrat_14, kText);
+  lv_obj_set_style_text_letter_space(rTitle_, 2, 0);
+
+  lv_obj_t* bodyCard = card(tile, LV_PCT(100), 470, 14, 12);
+  lv_obj_set_flex_flow(bodyCard, LV_FLEX_FLOW_COLUMN);
+  rBody_ = label(bodyCard, "", &lv_font_montserrat_12, kText);
+  lv_obj_set_width(rBody_, LV_PCT(100));
+  lv_label_set_long_mode(rBody_, LV_LABEL_LONG_WRAP);
+  reportBuilt_ = true;
+}
+
+void WeatherPage::showReport(int day) {
+  shownReportDay_ = day;
+  if (!reportBuilt_) return;
+  WxData d;
+  if (!weather().snapshot(d) || day < 0 || day >= d.days) {
+    lv_label_set_text(rBody_, "No forecast data yet. Check Wi-Fi and location settings.");
+    return;
+  }
+  const WxDay& wd = d.day[day];
+  uint8_t unit = settings().tempUnit;
+  bool clock24h = settings().clock24h;
+  char buf[1400];
+  buf[0] = 0;
+  auto add = [&](const char* fmt, ...) {
+    char line[220];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(line, sizeof(line), fmt, ap);
+    va_end(ap);
+    strlcat(buf, line, sizeof(buf));
+    strlcat(buf, "\n\n", sizeof(buf));
+  };
+  auto tstr = [&](uint32_t epoch, char* out, size_t n) {
+    clockText(epoch, d.utcOffset, clock24h, out, n);
+  };
+
+  snprintf(buf, sizeof(buf), "%s%s\n", dayName(wd.date, d.utcOffset),
+           day == 0 ? " (today)" : "");
+  strlcat(buf, conditionText(wd.code), sizeof(buf));
+  strlcat(buf, ".", sizeof(buf));
+
+  if (day == 0) {
+    add("Right now it is %.0f\xC2\xB0%s and %s, with humidity at %d%% and a wind of %.0f %s.",
+        convert(d.tempC, unit), unitLetter(unit), conditionText(d.code), (int)d.humidity,
+        unit == TEMP_F ? d.windKmh * 0.621371f : d.windKmh, unit == TEMP_F ? "mph" : "km/h");
+  }
+  add("%s will reach a high of %.0f\xC2\xB0%s and a low of %.0f\xC2\xB0%s.",
+      day == 0 ? "Today" : "The day", convert(wd.maxC, unit), unitLetter(unit),
+      convert(wd.minC, unit), unitLetter(unit));
+  if (wd.rain >= 40) add("Rain is likely, with up to a %d%% chance of precipitation.", (int)wd.rain);
+  else if (wd.rain >= 10) add("There is a %d%% chance of rain.", (int)wd.rain);
+  else add("Rain is unlikely.");
+  if (wd.rise > 0 && wd.set > 0) {
+    char up[12], down[12];
+    tstr(wd.rise, up, sizeof(up));
+    tstr(wd.set, down, sizeof(down));
+    add("Sunrise is at %s and sunset at %s.", up, down);
+  }
+  // Warmest and coolest hour from the hourly series.
+  int64_t wantDay = ((int64_t)wd.date + d.utcOffset) / 86400;
+  int loI = -1, hiI = -1;
+  for (int i = 0; i < d.hoursCount; i++) {
+    if (((int64_t)d.hour[i].epoch + d.utcOffset) / 86400 != wantDay) continue;
+    if (hiI < 0 || d.hour[i].tempC > d.hour[hiI].tempC) hiI = i;
+    if (loI < 0 || d.hour[i].tempC < d.hour[loI].tempC) loI = i;
+  }
+  if (hiI >= 0 && loI >= 0) {
+    char ht[12], lt[12];
+    tstr(d.hour[hiI].epoch, ht, sizeof(ht));
+    tstr(d.hour[loI].epoch, lt, sizeof(lt));
+    add("The warmest hour is around %s at %.0f\xC2\xB0%s, and the coolest around %s at %.0f\xC2\xB0%s.",
+        ht, convert(d.hour[hiI].tempC, unit), unitLetter(unit), lt, convert(d.hour[loI].tempC, unit),
+        unitLetter(unit));
+  }
+  if (day + 1 < d.days) {
+    const WxDay& nx = d.day[day + 1];
+    add("Tomorrow (%s) will be %s, with a high of %.0f\xC2\xB0%s.", dayName(nx.date, d.utcOffset),
+        conditionText(nx.code), convert(nx.maxC, unit), unitLetter(unit));
+  }
+  strlcat(buf, "Data from Open-Meteo.com", sizeof(buf));
+  lv_label_set_text(rBody_, buf);
 }

@@ -16,14 +16,18 @@ class WeatherPage {
  public:
   void build(lv_obj_t* tile);
   void buildDetailOverlay(lv_obj_t* tile);
+  void buildReport(lv_obj_t* tile);
+  void showReport(int day);
   // Cheap when nothing changed, so it can be called every second.
   void refresh(uint8_t tempUnit, bool clock24h, const char* ip);
   // Drives the hero/detail icon animation phases; cheap no-op most calls.
   void tickAnim(uint32_t nowMs) {
     icon_.animate(nowMs);
+    for (auto& r : rows_) r.icon.animate(nowMs);
     if (detailBuilt_) dIcon_.animate(nowMs);
   }
   void setOpenDetailCallback(void (*cb)(int day)) { openDetail_ = cb; }
+  void setOpenReportCallback(void (*cb)(int day)) { openReport_ = cb; }
   void showDetail(int day);
 
  private:
@@ -48,7 +52,9 @@ class WeatherPage {
 
   static void onHeroTap(lv_event_t* e);
   static void onRowTap(lv_event_t* e);
+  static void onReportTap(lv_event_t* e);
   void openDay(int day) { if (openDetail_) openDetail_(day); }
+  void openReport(int day) { if (openReport_) openReport_(day); }
 
   void showMessage(const char* line1, const char* line2);
   void showData(const WxData& d, uint8_t unit, bool clock24h);
@@ -68,6 +74,12 @@ class WeatherPage {
   lv_obj_t* sunset_ = nullptr;
   lv_obj_t* forecast_ = nullptr;
   Row rows_[kRows];
+
+  // Report overlay.
+  lv_obj_t* rTitle_ = nullptr;
+  lv_obj_t* rBody_ = nullptr;
+  bool reportBuilt_ = false;
+  int shownReportDay_ = -1;
 
   // Detail page.
   lv_obj_t* dTitle_ = nullptr;
@@ -91,4 +103,5 @@ class WeatherPage {
 
   static WeatherPage* self_;
   void (*openDetail_)(int day) = nullptr;
+  void (*openReport_)(int day) = nullptr;
 };

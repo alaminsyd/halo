@@ -247,7 +247,9 @@ void HaloUi::begin() {
 
   buildWeather(tiles_[kWeatherPage]);
   weatherPage_.setOpenDetailCallback([](int day) { ui().openWeatherDetail(day); });
+  weatherPage_.setOpenReportCallback([](int day) { ui().openWeatherReport(day); });
   buildDetailOverlay();
+  buildReportOverlay();
   buildAir(tiles_[kAirPage]);
   buildGases(tiles_[kGasPage]);
   buildDevice(tiles_[kDevicePage]);
@@ -341,7 +343,9 @@ void HaloUi::buildDetailOverlay() {
   lv_obj_set_style_pad_bottom(detailOverlay_, 14, 0);
   lv_obj_set_style_pad_row(detailOverlay_, 6, 0);
   lv_obj_set_flex_flow(detailOverlay_, LV_FLEX_FLOW_COLUMN);
-  lv_obj_clear_flag(detailOverlay_, LV_OBJ_FLAG_SCROLLABLE);
+  // Scrollable (scrollbar hidden) so LVGL generates gesture events for
+  // swipe-out; without it the touch only reaches the input driver.
+  lv_obj_set_scrollbar_mode(detailOverlay_, LV_SCROLLBAR_MODE_OFF);
   lv_obj_add_flag(detailOverlay_, LV_OBJ_FLAG_HIDDEN);
   buildMenu(detailOverlay_, kOverlaySlot);
   weatherPage_.buildDetailOverlay(detailOverlay_);
@@ -361,12 +365,17 @@ void HaloUi::buildDetailOverlay() {
   lv_obj_center(mark);
   lv_obj_clear_flag(mark, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_add_event_cb(detailOverlay_, [](lv_event_t* e) {
-    if (lv_indev_get_gesture_dir(lv_event_get_indev(e)) == LV_DIR_RIGHT) ui().hideWeatherDetail();
+    int dir = lv_indev_get_gesture_dir(lv_event_get_indev(e));
+    evlog("DETAIL gesture dir=%d", (int)dir);
+    if (dir == LV_DIR_LEFT || dir == LV_DIR_RIGHT) ui().hideWeatherDetail();
   }, LV_EVENT_GESTURE, nullptr);
 }
 
 void HaloUi::hideWeatherDetail() {
-  if (detailOverlay_ != nullptr) lv_obj_add_flag(detailOverlay_, LV_OBJ_FLAG_HIDDEN);
+  if (detailOverlay_ != nullptr && !lv_obj_has_flag(detailOverlay_, LV_OBJ_FLAG_HIDDEN)) {
+    evlog("DETAIL closed");
+    lv_obj_add_flag(detailOverlay_, LV_OBJ_FLAG_HIDDEN);
+  }
 }
 
 void HaloUi::openWeatherDetail(int day) {
@@ -374,6 +383,59 @@ void HaloUi::openWeatherDetail(int day) {
   if (detailOverlay_ != nullptr) {
     lv_obj_clear_flag(detailOverlay_, LV_OBJ_FLAG_HIDDEN);
     lv_obj_move_foreground(detailOverlay_);
+  }
+}
+
+void HaloUi::buildReportOverlay() {
+  reportOverlay_ = lv_obj_create(lv_layer_top());
+  lv_obj_set_size(reportOverlay_, HALO_LCD_W, HALO_LCD_H);
+  lv_obj_align(reportOverlay_, LV_ALIGN_TOP_LEFT, 0, 0);
+  lv_obj_set_style_bg_color(reportOverlay_, hex(0x000000), 0);
+  lv_obj_set_style_bg_opa(reportOverlay_, LV_OPA_COVER, 0);
+  lv_obj_set_style_border_width(reportOverlay_, 0, 0);
+  lv_obj_set_style_pad_left(reportOverlay_, 8, 0);
+  lv_obj_set_style_pad_right(reportOverlay_, 8, 0);
+  lv_obj_set_style_pad_top(reportOverlay_, 8, 0);
+  lv_obj_set_style_pad_bottom(reportOverlay_, 14, 0);
+  lv_obj_set_style_pad_row(reportOverlay_, 6, 0);
+  lv_obj_set_flex_flow(reportOverlay_, LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_scrollbar_mode(reportOverlay_, LV_SCROLLBAR_MODE_OFF);
+  lv_obj_add_flag(reportOverlay_, LV_OBJ_FLAG_HIDDEN);
+  buildMenu(reportOverlay_, kReportSlot);
+  weatherPage_.buildReport(reportOverlay_);
+  lv_obj_t* back = lv_obj_create(reportOverlay_);
+  lv_obj_set_width(back, lv_pct(100));
+  lv_obj_set_height(back, 52);
+  lv_obj_set_style_radius(back, 14, 0);
+  lv_obj_set_style_border_width(back, 0, 0);
+  lv_obj_set_style_pad_all(back, 0, 0);
+  lv_obj_set_style_shadow_width(back, 0, 0);
+  lv_obj_set_style_bg_color(back, hex(0x2C3544), LV_PART_MAIN);
+  lv_obj_set_style_bg_opa(back, LV_OPA_COVER, LV_PART_MAIN);
+  lv_obj_clear_flag(back, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_add_flag(back, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_add_event_cb(back, [](lv_event_t*) { ui().hideReport(); }, LV_EVENT_CLICKED, nullptr);
+  lv_obj_t* mark = text(back, "<  BACK", &lv_font_montserrat_18, kText);
+  lv_obj_center(mark);
+  lv_obj_clear_flag(mark, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_add_event_cb(reportOverlay_, [](lv_event_t* e) {
+    int dir = lv_indev_get_gesture_dir(lv_event_get_indev(e));
+    if (dir == LV_DIR_LEFT || dir == LV_DIR_RIGHT) ui().hideReport();
+  }, LV_EVENT_GESTURE, nullptr);
+}
+
+void HaloUi::hideReport() {
+  if (reportOverlay_ != nullptr && !lv_obj_has_flag(reportOverlay_, LV_OBJ_FLAG_HIDDEN)) {
+    evlog("REPORT closed");
+    lv_obj_add_flag(reportOverlay_, LV_OBJ_FLAG_HIDDEN);
+  }
+}
+
+void HaloUi::openWeatherReport(int day) {
+  weatherPage_.showReport(day);
+  if (reportOverlay_ != nullptr) {
+    lv_obj_clear_flag(reportOverlay_, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_move_foreground(reportOverlay_);
   }
 }
 
@@ -1106,7 +1168,7 @@ void HaloUi::refreshClock(const UiStatus& status) {
       snprintf(buf, sizeof(buf), "%d:%02d%s", hour, local.tm_min, local.tm_hour >= 12 ? "PM" : "AM");
     }
   }
-  for (int i = 0; i <= kPages; i++) {
+  for (int i = 0; i <= kPages + 1; i++) {
     if (timeLabel_[i] == nullptr) continue;
     lv_label_set_text(timeLabel_[i], buf);
     lv_obj_set_style_img_recolor(wifiIcon_[i], hex(status.wifi ? kGood : kBad), 0);
@@ -1444,7 +1506,10 @@ void HaloUi::loop(const UiStatus& status) {
   int swipe = touchTakeSwipe();
   if (detailOverlay_ != nullptr && !lv_obj_has_flag(detailOverlay_, LV_OBJ_FLAG_HIDDEN)) {
     // Any horizontal swipe leaves the detail overlay for the page beneath.
-    if (swipe != 0) hideWeatherDetail();
+    if (swipe != 0) {
+      evlog("DETAIL swipe-out %d", swipe);
+      hideWeatherDetail();
+    }
   } else if (biasEdit_ < 0) {
     if (swipe > 0) nextPage();
     else if (swipe < 0) prevPage();
