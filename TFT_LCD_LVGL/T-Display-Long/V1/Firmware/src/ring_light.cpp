@@ -59,6 +59,7 @@ void RingLight::setPower(bool on) {
   holdOff_ = !on;
   // Turning the light off hands the colour back to the air quality.
   if (!on) customColor_ = false;
+  if (on && brightness_ == 0) brightness_ = 255;  // startup-finish zeroes it when off
   dirty_ = true;
   cleared_ = false;
 }
