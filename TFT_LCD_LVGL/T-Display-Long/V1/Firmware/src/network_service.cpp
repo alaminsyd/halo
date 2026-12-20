@@ -400,7 +400,7 @@ void NetworkService::begin() {
   }
 
   mqtt_.setClient(wifiClient_);
-  mqtt_.setBufferSize(2048);
+  mqtt_.setBufferSize(4096);
   mqtt_.setSocketTimeout(2);
   mqtt_.setCallback(NetworkService::mqttTrampoline);
 
@@ -556,6 +556,7 @@ void NetworkService::publishDiscovery() {
   };
   textEnt("voc_quality", "VOC Quality", nullptr);
   textEnt("firmware_version", "HALO Firmware Version", "diagnostic");
+  textEnt("ble_targets", "BLE Proxy Targets", nullptr);
 
   auto sw = [&](const char* key, const char* name) {
     JsonDocument doc;
@@ -867,6 +868,8 @@ void NetworkService::publishStates(bool force) {
   pubSwitch("page_rotation", cfg.pageRotation);
   pubSwitch("night_mode", cfg.nightMode);
   pubSwitch("ble_broadcast", cfg.bleEnabled);
+  snprintf(topic, sizeof(topic), "%s/text/ble_targets", root_);
+  mqtt_.publish(topic, cfg.bleProxyMacs, true);
   auto pubClock = [&](const char* key, uint16_t minutes) {
     snprintf(topic, sizeof(topic), "%s/text/%s", root_, key);
     if (minutes < 1440) clockText(minutes, true, value, sizeof(value));
@@ -969,6 +972,9 @@ void NetworkService::handleCmd(const char* cmd, const char* body) {
   } else if (strcmp(cmd, "switch/ble_broadcast") == 0) {
     cfg.bleEnabled = isOn(body);
     ble().apply();
+    save = true;
+  } else if (strcmp(cmd, "text/ble_targets") == 0) {
+    copyField(cfg.bleProxyMacs, sizeof(cfg.bleProxyMacs), body);
     save = true;
   } else if (strcmp(cmd, "text/night_start") == 0 || strcmp(cmd, "text/night_end") == 0) {
     uint16_t& slot = strcmp(cmd, "text/night_start") == 0 ? cfg.nightStartMin : cfg.nightEndMin;
@@ -1127,6 +1133,10 @@ void NetworkService::sendSetup() {
   if (cfg.bleEnabled) page += " checked";
   page += ">BLE broadcast</label>";
   page += "<p class=sub>Advertises HALO over Bluetooth and serves every reading on a GATT service, for ESPHome BLE proxies and the Home Assistant Bluetooth integration.</p>";
+  page += "<div><label>BLE proxy targets (MACs, comma-separated)</label><input name=bmac value=\"";
+  page += htmlEscape(cfg.bleProxyMacs);
+  page += "\"></div>";
+  page += "<p class=sub>HALO scans nearby Bluetooth, forwards advertisements over MQTT, and GATT-polls these MACs (Inkbird thermometers by default).</p>";
   page += "<div class=actions><button type=submit>Save and restart</button></div></form>";
   appendRingForm(page);
   portalClose(page);
@@ -1491,6 +1501,7 @@ void NetworkService::handleSave() {
     cfg.batteryFitted = server_.hasArg("battery");
     cfg.bleEnabled = server_.hasArg("ble");
   }
+  if (server_.hasArg("bmac")) copyField(cfg.bleProxyMacs, sizeof(cfg.bleProxyMacs), server_.arg("bmac"));
   cfg.save();
   String page;
   page.reserve(2500);

@@ -1,0 +1,16 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "HALO BLE proxy",
+        "description": "The HALO unit (MQTT device id) forwarding BLE advertisements and characteristics.",
+        "data": {
+          "device_id": "HALO MQTT device id (halo_xxxxxx)"
+        }
+      }
+    },
+    "abort": {
+      "already_configured": "This HALO unit is already configured."
+    }
+  }
+}

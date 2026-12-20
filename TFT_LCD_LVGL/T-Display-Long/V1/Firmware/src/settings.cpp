@@ -46,6 +46,7 @@ void Settings::defaults() {
   nightStartMin = 0xFFFF;
   nightEndMin = 0xFFFF;
   bleEnabled = true;
+  copyStr(bleProxyMacs, sizeof(bleProxyMacs), "A4:C1:38:B0:EB:10");
 }
 
 const char* Settings::tempUnitName() const {
@@ -101,6 +102,7 @@ void Settings::load() {
   nightStartMin = g_prefs.getUShort("nStart", nightStartMin);
   nightEndMin = g_prefs.getUShort("nEnd", nightEndMin);
   bleEnabled = g_prefs.getBool("ble", bleEnabled);
+  g_prefs.getString("bmac", bleProxyMacs, sizeof(bleProxyMacs));
   g_prefs.end();
   if (tz[0] == 0) copyStr(tz, sizeof(tz), "PST8PDT,M3.2.0,M11.1.0");
   if (mqttPort == 0) mqttPort = 1883;
@@ -145,5 +147,6 @@ void Settings::save() const {
   g_prefs.putUShort("nStart", nightStartMin);
   g_prefs.putUShort("nEnd", nightEndMin);
   g_prefs.putBool("ble", bleEnabled);
+  g_prefs.putString("bmac", bleProxyMacs);
   g_prefs.end();
 }

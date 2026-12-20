@@ -37,6 +37,7 @@ struct Settings {
   uint16_t nightStartMin;  // minutes after local midnight; 0xFFFF = follow sunset/sunrise
   uint16_t nightEndMin;
   bool bleEnabled;  // BLE peripheral + advertisement for ESPHome proxies
+  char bleProxyMacs[48];  // comma-separated MACs the BLE proxy GATT-polls
 
   void defaults();
   void load();

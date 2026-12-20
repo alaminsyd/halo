@@ -16,6 +16,11 @@ class NetworkService {
   bool mqttConfigured() const;
   const char* ip() const { return ip_; }
   const char* hostname() const { return hostname_; }
+  const char* root() const { return root_; }
+  const char* deviceId() const { return deviceId_; }
+  bool publishBle(const char* topic, const char* payload) {
+    return mqtt_.publish(topic, payload, true);
+  }
   bool takeReboot();
   void publishTelemetry();
   void forgetWifi();
