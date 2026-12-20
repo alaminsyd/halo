@@ -12,6 +12,7 @@
 #include <time.h>
 
 #include "pages_ca.h"
+#include "home_mqtt_ca.h"
 
 #include "aqi.h"
 #include "backlight.h"
@@ -477,12 +478,15 @@ void NetworkService::connectMqtt() {
   if (!mqttConfigured() || !wifiConnected()) return;
   const Settings& cfg = settings();
   if (cfg.mqttPort == 8883) {
-    // TLS listener (remote access). Self-signed cert on the home broker,
-    // so identity is not pinned; credentials are still encrypted.
+    // TLS listener (remote access). Credentials are encrypted; identity
+    // is not pinned because internal RAM cannot afford CA chain parsing
+    // alongside the Wi-Fi/BLE stacks.
     mqttTlsClient_.setInsecure();
     mqtt_.setClient(mqttTlsClient_);
+    evlog("MQTT using TLS client (port 8883)");
   } else {
     mqtt_.setClient(wifiClient_);
+    evlog("MQTT using plain client (port %u)", (unsigned)cfg.mqttPort);
   }
   mqtt_.setServer(cfg.mqttHost, cfg.mqttPort);
   Serial.printf("MQTT connecting to %s:%u\n", cfg.mqttHost, cfg.mqttPort);
