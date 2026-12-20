@@ -115,27 +115,19 @@ void NewsPage::build(lv_obj_t* tile) {
   for (int i = 0; i < kTopNews; i++) {
     Row& r = rows_[i];
     r.box = card(tile, 88);
-    lv_obj_set_flex_flow(r.box, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_flex_align(r.box, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+    lv_obj_set_flex_flow(r.box, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(r.box, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_all(r.box, 8, 0);
-    lv_obj_set_style_pad_row(r.box, 2, 0);
-    // Panel is only 180px wide: index/time share a slim top line so the
-    // headline gets the full width instead of a ~90px sliver.
-    lv_obj_t* top = lv_obj_create(r.box);
-    lv_obj_set_width(top, lv_pct(100));
-    lv_obj_set_height(top, LV_SIZE_CONTENT);
-    lv_obj_set_flex_flow(top, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(top, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_bg_opa(top, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_border_width(top, 0, 0);
-    lv_obj_set_style_pad_all(top, 0, 0);
-    lv_obj_clear_flag(top, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
-    r.idx = label(top, "", &lv_font_montserrat_14, kAccent);
-    r.when = label(top, "", &lv_font_montserrat_12, kMuted);
-    lv_obj_set_style_text_align(r.when, LV_TEXT_ALIGN_RIGHT, 0);
+    lv_obj_set_style_pad_column(r.box, 6, 0);
+    // Number sits inline with the first headline line; the rest of the
+    // headline wraps beneath it.
+    r.idx = label(r.box, "", &lv_font_montserrat_14, kAccent);
+    lv_obj_set_width(r.idx, 20);
     r.title = label(r.box, "", &lv_font_montserrat_12, kText);
     lv_obj_set_width(r.title, lv_pct(100));
+    lv_obj_set_flex_grow(r.title, 1);
     lv_label_set_long_mode(r.title, LV_LABEL_LONG_WRAP);
+    r.when = nullptr;
   }
   emptyMsg_ = label(tile, "Fetching headlines...", &lv_font_montserrat_14, kMuted);
   lv_obj_set_width(emptyMsg_, lv_pct(100));
@@ -160,7 +152,7 @@ void NewsPage::refresh() {
       lv_label_set_text(r.title, d.items[i].title);
       char when[28];
       shortWhen(d.items[i].when, when, sizeof(when));
-      lv_label_set_text(r.when, when);
+      if (r.when != nullptr) lv_label_set_text(r.when, when);
     } else {
       lv_obj_add_flag(r.box, LV_OBJ_FLAG_HIDDEN);
     }
