@@ -4,6 +4,7 @@
 #include <ArduinoJson.h>
 #include <DNSServer.h>
 #include <PubSubClient.h>
+#include <WiFiClientSecure.h>
 #include <WebServer.h>
 #include <WiFi.h>
 
@@ -60,6 +61,7 @@ class NetworkService {
   static NetworkService* instance_;
 
   WiFiClient wifiClient_;
+  WiFiClientSecure mqttTlsClient_;  // used when the MQTT port is 8883
   PubSubClient mqtt_;
   WebServer server_{80};
   DNSServer dns_;

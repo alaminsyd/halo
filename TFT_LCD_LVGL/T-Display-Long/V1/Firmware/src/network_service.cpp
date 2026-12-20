@@ -476,6 +476,14 @@ void NetworkService::connectMqtt() {
   EvScope scope("mqtt-connect", 500);
   if (!mqttConfigured() || !wifiConnected()) return;
   const Settings& cfg = settings();
+  if (cfg.mqttPort == 8883) {
+    // TLS listener (remote access). Self-signed cert on the home broker,
+    // so identity is not pinned; credentials are still encrypted.
+    mqttTlsClient_.setInsecure();
+    mqtt_.setClient(mqttTlsClient_);
+  } else {
+    mqtt_.setClient(wifiClient_);
+  }
   mqtt_.setServer(cfg.mqttHost, cfg.mqttPort);
   Serial.printf("MQTT connecting to %s:%u\n", cfg.mqttHost, cfg.mqttPort);
   bool ok;
