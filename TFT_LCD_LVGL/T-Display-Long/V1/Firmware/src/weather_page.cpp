@@ -431,7 +431,7 @@ void WeatherPage::refresh(uint8_t tempUnit, bool clock24h, const char* ip) {
 void WeatherPage::buildDetailOverlay(lv_obj_t* tile) {
   lv_obj_set_flex_align(tile, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 
-  lv_obj_t* summary = card(tile, LV_PCT(100), 156, 16, 10);
+  lv_obj_t* summary = card(tile, LV_PCT(100), 150, 16, 10);
   lv_obj_set_flex_flow(summary, LV_FLEX_FLOW_COLUMN);
   lv_obj_set_flex_align(summary, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
   lv_obj_set_style_pad_row(summary, 4, 0);
@@ -455,7 +455,7 @@ void WeatherPage::buildDetailOverlay(lv_obj_t* tile) {
 
   lv_obj_t* reportBtn = lv_obj_create(tile);
   lv_obj_set_width(reportBtn, lv_pct(100));
-  lv_obj_set_height(reportBtn, 48);
+  lv_obj_set_height(reportBtn, 44);
   lv_obj_set_style_radius(reportBtn, 14, 0);
   lv_obj_set_style_border_width(reportBtn, 0, 0);
   lv_obj_set_style_pad_all(reportBtn, 0, 0);
@@ -470,18 +470,20 @@ void WeatherPage::buildDetailOverlay(lv_obj_t* tile) {
   lv_obj_center(reportMark);
   lv_obj_clear_flag(reportMark, LV_OBJ_FLAG_CLICKABLE);
 
-  lv_obj_t* grid = card(tile, LV_PCT(100), 452, 16, 8);
+  lv_obj_t* grid = card(tile, LV_PCT(100), LV_SIZE_CONTENT, 16, 8);
+  lv_obj_set_flex_grow(grid, 1);
   lv_obj_set_flex_flow(grid, LV_FLEX_FLOW_COLUMN);
   lv_obj_set_flex_align(grid, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
   lv_obj_set_style_pad_row(grid, 4, 0);
   int idx = 0;
   for (int r = 0; r < 6; r++) {
-    lv_obj_t* grow = plain(grid, LV_PCT(100), 68);
+    lv_obj_t* grow = plain(grid, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_flex_grow(grow, 1);
     lv_obj_set_flex_flow(grow, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(grow, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_column(grow, 4, 0);
     for (int c = 0; c < 4; c++, idx++) {
-      lv_obj_t* cell = card(grow, LV_PCT(25), 68, 10, 2);
+      lv_obj_t* cell = card(grow, LV_PCT(25), LV_SIZE_CONTENT, 10, 2);
       lv_obj_set_width(cell, LV_PCT(25));
       lv_obj_set_flex_grow(cell, 1);
       lv_obj_set_flex_flow(cell, LV_FLEX_FLOW_COLUMN);
@@ -597,7 +599,8 @@ void WeatherPage::buildReport(lv_obj_t* tile) {
   rTitle_ = label(summary, "FORECAST REPORT", &lv_font_montserrat_14, kText);
   lv_obj_set_style_text_letter_space(rTitle_, 2, 0);
 
-  lv_obj_t* bodyCard = card(tile, LV_PCT(100), 470, 14, 12);
+  lv_obj_t* bodyCard = card(tile, LV_PCT(100), LV_SIZE_CONTENT, 14, 12);
+  lv_obj_set_flex_grow(bodyCard, 1);
   lv_obj_set_flex_flow(bodyCard, LV_FLEX_FLOW_COLUMN);
   rBody_ = label(bodyCard, "", &lv_font_montserrat_12, kText);
   lv_obj_set_width(rBody_, LV_PCT(100));

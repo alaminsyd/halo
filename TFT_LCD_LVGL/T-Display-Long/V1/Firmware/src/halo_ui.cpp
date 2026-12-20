@@ -250,6 +250,10 @@ void HaloUi::begin() {
   weatherPage_.setOpenReportCallback([](int day) { ui().openWeatherReport(day); });
   buildDetailOverlay();
   buildReportOverlay();
+  buildQuote(tiles_[kQuotePage]);
+  newsPage_.setOpenDetailCallback([](int sec, int idx) { ui().openNewsDetail(sec, idx); });
+  buildNews(tiles_[kNewsPage]);
+  buildNewsOverlay();
   buildAir(tiles_[kAirPage]);
   buildGases(tiles_[kGasPage]);
   buildDevice(tiles_[kDevicePage]);
@@ -321,6 +325,86 @@ void HaloUi::buildMenu(lv_obj_t* tile, int slot) {
   timeLabel_[slot] = text(header, "--:--", &lv_font_montserrat_18, kText);
 }
 
+void HaloUi::buildQuote(lv_obj_t* tile) {
+  buildMenu(tile, kQuotePage);
+  quotePage_.build(tile);
+}
+
+void HaloUi::buildNews(lv_obj_t* tile) {
+  buildMenu(tile, kNewsPage);
+  newsPage_.build(tile);
+}
+
+void HaloUi::buildNewsOverlay() {
+  newsOverlay_ = lv_obj_create(lv_layer_top());
+  lv_obj_set_size(newsOverlay_, HALO_LCD_W, HALO_LCD_H);
+  lv_obj_align(newsOverlay_, LV_ALIGN_TOP_LEFT, 0, 0);
+  lv_obj_set_style_bg_color(newsOverlay_, hex(0x000000), 0);
+  lv_obj_set_style_bg_opa(newsOverlay_, LV_OPA_COVER, 0);
+  lv_obj_set_style_border_width(newsOverlay_, 0, 0);
+  lv_obj_set_style_pad_left(newsOverlay_, 8, 0);
+  lv_obj_set_style_pad_right(newsOverlay_, 8, 0);
+  lv_obj_set_style_pad_top(newsOverlay_, 8, 0);
+  lv_obj_set_style_pad_bottom(newsOverlay_, 14, 0);
+  lv_obj_set_style_pad_row(newsOverlay_, 6, 0);
+  lv_obj_set_flex_flow(newsOverlay_, LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_scrollbar_mode(newsOverlay_, LV_SCROLLBAR_MODE_OFF);
+  lv_obj_add_flag(newsOverlay_, LV_OBJ_FLAG_HIDDEN);
+  buildMenu(newsOverlay_, kNewsSlot);
+
+  lv_obj_t* titleCard = card(newsOverlay_, LV_SIZE_CONTENT);
+  lv_obj_set_flex_flow(titleCard, LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_style_pad_all(titleCard, 12, 0);
+  lv_obj_set_style_pad_row(titleCard, 4, 0);
+  nTitle_ = text(titleCard, "", &lv_font_montserrat_18, kText);
+  lv_obj_set_width(nTitle_, lv_pct(100));
+  lv_label_set_long_mode(nTitle_, LV_LABEL_LONG_WRAP);
+  nMeta_ = text(titleCard, "", &lv_font_montserrat_12, kMuted);
+  lv_obj_set_width(nMeta_, lv_pct(100));
+
+  lv_obj_t* bodyCard = card(newsOverlay_, LV_SIZE_CONTENT);
+  lv_obj_set_flex_grow(bodyCard, 1);
+  lv_obj_set_flex_flow(bodyCard, LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_style_pad_all(bodyCard, 12, 0);
+  nBody_ = text(bodyCard, "", &lv_font_montserrat_12, kText);
+  lv_obj_set_width(nBody_, lv_pct(100));
+  lv_label_set_long_mode(nBody_, LV_LABEL_LONG_WRAP);
+  lv_obj_set_style_text_color(nBody_, hex(kText), 0);
+
+  lv_obj_add_event_cb(newsOverlay_, [](lv_event_t* e) {
+    int dir = lv_indev_get_gesture_dir(lv_event_get_indev(e));
+    if (dir == LV_DIR_LEFT || dir == LV_DIR_RIGHT) ui().hideNews();
+  }, LV_EVENT_GESTURE, nullptr);
+}
+
+void HaloUi::hideNews() {
+  if (newsOverlay_ != nullptr && !lv_obj_has_flag(newsOverlay_, LV_OBJ_FLAG_HIDDEN)) {
+    evlog("NEWS closed");
+    lv_obj_add_flag(newsOverlay_, LV_OBJ_FLAG_HIDDEN);
+  }
+}
+
+void HaloUi::openNewsDetail(int section, int index) {
+  NewsData d;
+  if (newsSvc().snapshot(d)) {
+    const NewsItem* it = section == 0 ? &d.local[index] : &d.intl[index];
+    if ((section == 0 && index < d.nLocal) || (section != 0 && index < d.nIntl)) {
+      lv_label_set_text(nTitle_, it->title);
+      char meta[64];
+      snprintf(meta, sizeof(meta), "%s%s%s", it->source, it->when[0] ? "  -  " : "",
+               it->when[0] ? it->when : "");
+      lv_label_set_text(nMeta_, meta);
+      lv_label_set_text(nBody_, it->summary[0] ? it->summary : "No summary available.");
+      if (newsOverlay_ != nullptr) {
+        lv_obj_clear_flag(newsOverlay_, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_move_foreground(newsOverlay_);
+      }
+      return;
+    }
+  }
+  evlog("NEWS detail unavailable sec=%d idx=%d", section, index);
+}
+
 void HaloUi::buildWeather(lv_obj_t* tile) {
   lv_obj_set_flex_align(tile, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
   buildMenu(tile, kWeatherPage);
@@ -349,21 +433,6 @@ void HaloUi::buildDetailOverlay() {
   lv_obj_add_flag(detailOverlay_, LV_OBJ_FLAG_HIDDEN);
   buildMenu(detailOverlay_, kOverlaySlot);
   weatherPage_.buildDetailOverlay(detailOverlay_);
-  lv_obj_t* back = lv_obj_create(detailOverlay_);
-  lv_obj_set_width(back, lv_pct(100));
-  lv_obj_set_height(back, 52);
-  lv_obj_set_style_radius(back, 14, 0);
-  lv_obj_set_style_border_width(back, 0, 0);
-  lv_obj_set_style_pad_all(back, 0, 0);
-  lv_obj_set_style_shadow_width(back, 0, 0);
-  lv_obj_set_style_bg_color(back, hex(0x2C3544), LV_PART_MAIN);
-  lv_obj_set_style_bg_opa(back, LV_OPA_COVER, LV_PART_MAIN);
-  lv_obj_clear_flag(back, LV_OBJ_FLAG_SCROLLABLE);
-  lv_obj_add_flag(back, LV_OBJ_FLAG_CLICKABLE);
-  lv_obj_add_event_cb(back, [](lv_event_t*) { ui().hideWeatherDetail(); }, LV_EVENT_CLICKED, nullptr);
-  lv_obj_t* mark = text(back, "<  BACK", &lv_font_montserrat_18, kText);
-  lv_obj_center(mark);
-  lv_obj_clear_flag(mark, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_add_event_cb(detailOverlay_, [](lv_event_t* e) {
     int dir = lv_indev_get_gesture_dir(lv_event_get_indev(e));
     evlog("DETAIL gesture dir=%d", (int)dir);
@@ -403,21 +472,6 @@ void HaloUi::buildReportOverlay() {
   lv_obj_add_flag(reportOverlay_, LV_OBJ_FLAG_HIDDEN);
   buildMenu(reportOverlay_, kReportSlot);
   weatherPage_.buildReport(reportOverlay_);
-  lv_obj_t* back = lv_obj_create(reportOverlay_);
-  lv_obj_set_width(back, lv_pct(100));
-  lv_obj_set_height(back, 52);
-  lv_obj_set_style_radius(back, 14, 0);
-  lv_obj_set_style_border_width(back, 0, 0);
-  lv_obj_set_style_pad_all(back, 0, 0);
-  lv_obj_set_style_shadow_width(back, 0, 0);
-  lv_obj_set_style_bg_color(back, hex(0x2C3544), LV_PART_MAIN);
-  lv_obj_set_style_bg_opa(back, LV_OPA_COVER, LV_PART_MAIN);
-  lv_obj_clear_flag(back, LV_OBJ_FLAG_SCROLLABLE);
-  lv_obj_add_flag(back, LV_OBJ_FLAG_CLICKABLE);
-  lv_obj_add_event_cb(back, [](lv_event_t*) { ui().hideReport(); }, LV_EVENT_CLICKED, nullptr);
-  lv_obj_t* mark = text(back, "<  BACK", &lv_font_montserrat_18, kText);
-  lv_obj_center(mark);
-  lv_obj_clear_flag(mark, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_add_event_cb(reportOverlay_, [](lv_event_t* e) {
     int dir = lv_indev_get_gesture_dir(lv_event_get_indev(e));
     if (dir == LV_DIR_LEFT || dir == LV_DIR_RIGHT) ui().hideReport();
@@ -644,10 +698,10 @@ lv_obj_t* settingBlock(lv_obj_t* tile, const char* heading) {
 }
 
 lv_obj_t* pageTitle(lv_obj_t* tile, const char* title) {
-  lv_obj_t* t = text(tile, title, &lv_font_montserrat_18, kText);
+  lv_obj_t* t = text(tile, title, &lv_font_montserrat_12, kText);
   lv_obj_set_width(t, lv_pct(100));
   lv_obj_set_style_text_align(t, LV_TEXT_ALIGN_CENTER, 0);
-  lv_obj_set_style_text_letter_space(t, 2, 0);
+  lv_obj_set_style_text_letter_space(t, 1, 0);
   return t;
 }
 
@@ -836,7 +890,7 @@ void HaloUi::buildSettings4(lv_obj_t* tile) {
   auto fullTa = [&](lv_obj_t* parent, const char* placeholder, bool password) -> lv_obj_t* {
     lv_obj_t* ta = lv_textarea_create(parent);
     lv_obj_set_width(ta, lv_pct(100));
-    lv_obj_set_height(ta, 48);
+    lv_obj_set_height(ta, 42);
     lv_textarea_set_placeholder_text(ta, placeholder);
     lv_textarea_set_max_length(ta, 40);
     lv_textarea_set_one_line(ta, true);
@@ -854,7 +908,7 @@ void HaloUi::buildSettings4(lv_obj_t* tile) {
                        lv_event_code_t code) -> lv_obj_t* {
     lv_obj_t* b = lv_obj_create(parent);
     lv_obj_set_width(b, lv_pct(100));
-    lv_obj_set_height(b, 52);
+    lv_obj_set_height(b, 42);
     lv_obj_set_style_radius(b, 14, 0);
     lv_obj_set_style_border_width(b, 0, 0);
     lv_obj_set_style_pad_all(b, 0, 0);
@@ -873,7 +927,7 @@ void HaloUi::buildSettings4(lv_obj_t* tile) {
                       lv_event_code_t code) -> lv_obj_t* {
     lv_obj_t* b = lv_obj_create(parent);
     lv_obj_set_width(b, lv_pct(100));
-    lv_obj_set_height(b, 52);
+    lv_obj_set_height(b, 42);
     lv_obj_set_style_radius(b, 14, 0);
     lv_obj_set_style_border_width(b, 0, 0);
     lv_obj_set_style_pad_all(b, 0, 0);
@@ -904,10 +958,17 @@ void HaloUi::buildSettings4(lv_obj_t* tile) {
 
   // Read-only connection summary, kept current by refresh().
   lv_obj_t* connBlock = settingBlock(tile, "CONNECTION");
-  connSsid_ = text(connBlock, "--", &lv_font_montserrat_14, kText);
-  lv_obj_set_width(connSsid_, lv_pct(100));
-  connIp_ = text(connBlock, "--", &lv_font_montserrat_14, kMuted);
-  lv_obj_set_width(connIp_, lv_pct(100));
+  lv_obj_t* connRow = lv_obj_create(connBlock);
+  lv_obj_set_width(connRow, lv_pct(100));
+  lv_obj_set_height(connRow, 30);
+  lv_obj_set_style_bg_opa(connRow, LV_OPA_TRANSP, 0);
+  lv_obj_set_style_border_width(connRow, 0, 0);
+  lv_obj_set_style_pad_all(connRow, 0, 0);
+  lv_obj_set_flex_flow(connRow, LV_FLEX_FLOW_ROW);
+  lv_obj_set_flex_align(connRow, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_clear_flag(connRow, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+  connSsid_ = text(connRow, "--", &lv_font_montserrat_14, kText);
+  connIp_ = text(connRow, "--", &lv_font_montserrat_14, kMuted);
 
   // Refresh and reboot each on their own line.
   lv_obj_t* actions = settingBlock(tile, "ACTIONS");
@@ -1168,7 +1229,7 @@ void HaloUi::refreshClock(const UiStatus& status) {
       snprintf(buf, sizeof(buf), "%d:%02d%s", hour, local.tm_min, local.tm_hour >= 12 ? "PM" : "AM");
     }
   }
-  for (int i = 0; i <= kPages + 1; i++) {
+  for (int i = 0; i <= kPages + 2; i++) {
     if (timeLabel_[i] == nullptr) continue;
     lv_label_set_text(timeLabel_[i], buf);
     lv_obj_set_style_img_recolor(wifiIcon_[i], hex(status.wifi ? kGood : kBad), 0);
@@ -1504,12 +1565,15 @@ void HaloUi::loop(const UiStatus& status) {
     closeBias();
   }
   int swipe = touchTakeSwipe();
-  if (detailOverlay_ != nullptr && !lv_obj_has_flag(detailOverlay_, LV_OBJ_FLAG_HIDDEN)) {
-    // Any horizontal swipe leaves the detail overlay for the page beneath.
-    if (swipe != 0) {
-      evlog("DETAIL swipe-out %d", swipe);
-      hideWeatherDetail();
-    }
+  auto overlayVisible = [](lv_obj_t* o) {
+    return o != nullptr && !lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN);
+  };
+  if (overlayVisible(reportOverlay_)) {
+    if (swipe != 0) { evlog("REPORT swipe-out %d", swipe); hideReport(); }
+  } else if (overlayVisible(detailOverlay_)) {
+    if (swipe != 0) { evlog("DETAIL swipe-out %d", swipe); hideWeatherDetail(); }
+  } else if (overlayVisible(newsOverlay_)) {
+    if (swipe != 0) { evlog("NEWS swipe-out %d", swipe); hideNews(); }
   } else if (biasEdit_ < 0) {
     if (swipe > 0) nextPage();
     else if (swipe < 0) prevPage();
@@ -1523,6 +1587,8 @@ void HaloUi::loop(const UiStatus& status) {
   if (now - lastClockMs_ >= 1000 || linkChanged) {
     refreshClock(status);
     weatherPage_.refresh(status.tempUnit, status.clock24h, status.ip);
+    quotePage_.refresh();
+    newsPage_.refresh();
     lastClockMs_ = now;
     lastWifi_ = status.wifi;
     lastMqtt_ = status.mqtt;

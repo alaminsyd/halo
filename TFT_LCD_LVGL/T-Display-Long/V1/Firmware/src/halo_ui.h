@@ -6,6 +6,7 @@
 
 #include "readings.h"
 #include "weather_page.h"
+#include "news_page.h"
 
 struct UiStatus {
   const Readings* readings;
@@ -35,6 +36,11 @@ class HaloUi {
  private:
   void buildMenu(lv_obj_t* tile, int slot);
   void buildWeather(lv_obj_t* tile);
+  void buildQuote(lv_obj_t* tile);
+  void buildNews(lv_obj_t* tile);
+  void buildNewsOverlay();
+  void hideNews();
+  void openNewsDetail(int section, int index);
   void buildDetailOverlay();
   void hideWeatherDetail();
   void buildReportOverlay();
@@ -91,20 +97,25 @@ class HaloUi {
 
   lv_obj_t* tv_ = nullptr;
   // Page order, left to right. Air stays the home page.
-  static constexpr int kPages = 8;
+  static constexpr int kPages = 10;
   static constexpr int kWeatherPage = 0;
-  static constexpr int kAirPage = 1;
-  static constexpr int kGasPage = 2;
-  static constexpr int kDevicePage = 3;
-  static constexpr int kSettingsPage = 4;
-  static constexpr int kSettings2Page = 5;
-  static constexpr int kSettings3Page = 6;
-  static constexpr int kSettings4Page = 7;
+  static constexpr int kQuotePage = 1;
+  static constexpr int kNewsPage = 2;
+  static constexpr int kAirPage = 3;
+  static constexpr int kGasPage = 4;
+  static constexpr int kDevicePage = 5;
+  static constexpr int kSettingsPage = 6;
+  static constexpr int kSettings2Page = 7;
+  static constexpr int kSettings3Page = 8;
+  static constexpr int kSettings4Page = 9;
   static constexpr int kOverlaySlot = 8;  // detail overlay header icons
   static constexpr int kReportSlot = 9;   // written-report overlay header icons
+  static constexpr int kNewsSlot = 10;     // news-detail overlay header icons
   lv_obj_t* tiles_[kPages] = {};
   lv_obj_t* dots_[kPages] = {};
   WeatherPage weatherPage_;
+  QuotePage quotePage_;
+  NewsPage newsPage_;
   uint32_t biasOpenMs_ = 0;
   int page_ = kAirPage;
   uint32_t lastClockMs_ = 0;
@@ -115,12 +126,16 @@ class HaloUi {
   bool lastMqtt_ = false;
   uint8_t lastUnit_ = 255;
 
-  lv_obj_t* timeLabel_[kPages + 2] = {};
-  lv_obj_t* wifiIcon_[kPages + 2] = {};
-  lv_obj_t* mqttIcon_[kPages + 2] = {};
-  lv_obj_t* bleIcon_[kPages + 2] = {};
+  lv_obj_t* timeLabel_[kPages + 3] = {};
+  lv_obj_t* wifiIcon_[kPages + 3] = {};
+  lv_obj_t* mqttIcon_[kPages + 3] = {};
+  lv_obj_t* bleIcon_[kPages + 3] = {};
   lv_obj_t* detailOverlay_ = nullptr;
   lv_obj_t* reportOverlay_ = nullptr;
+  lv_obj_t* newsOverlay_ = nullptr;
+  lv_obj_t* nTitle_ = nullptr;
+  lv_obj_t* nMeta_ = nullptr;
+  lv_obj_t* nBody_ = nullptr;
   lv_obj_t* aqiValue_ = nullptr;
   lv_obj_t* aqiCat_ = nullptr;
   lv_obj_t* aqiRail_ = nullptr;

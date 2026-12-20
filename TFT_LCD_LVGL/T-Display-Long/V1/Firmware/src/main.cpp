@@ -17,6 +17,7 @@
 #include "settings.h"
 #include "touch_in.h"
 #include "weather_service.h"
+#include "news_service.h"
 
 namespace {
 uint32_t bootDownAt = 0;
@@ -54,6 +55,7 @@ void setup() {
   ble().begin();
   network().begin();
   weather().begin();
+  newsSvc().begin();
   pinMode(PIN_BOOT, INPUT_PULLUP);
   displayPump();
 }

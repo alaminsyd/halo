@@ -44,7 +44,7 @@ TouchStats g_stats;
 constexpr int kSwipePx = 36;
 constexpr int kStablePx = 24;
 constexpr int kJumpPx = 70;
-constexpr uint8_t kNeedStable = 3;
+constexpr uint8_t kNeedStable = 2;
 constexpr uint32_t kIrqFreshMs = 120;
 // A press that does not move for this long is not a finger. A phantom contact
 // was seen sitting at one spot for the whole run and, because a held contact
@@ -243,13 +243,10 @@ void readCb(lv_indev_drv_t*, lv_indev_data_t* data) {
     g_dead = false;
     evlog("TOUCH dead spot %d,%d cleared", g_deadX, g_deadY);
   }
-  // Keep reading through a press. The chip only pulses IRQ, and a gap between
-  // pulses used to look like a lift before three samples could agree.
-  if (!g_tracking && !contactHint()) {
-    g_stable = 0;
-    holdPoint(data, false);
-    return;
-  }
+  // Poll the point directly instead of gating on a recent IRQ pulse: the
+  // chip pulses only on change, so a steady drag went stale after
+  // kIrqFreshMs and was reported as a lift, killing every slow swipe.
+  // One short I2C read per poll is cheap enough at 100 kHz.
   int x = 0;
   int y = 0;
   if (!readPoint(x, y)) {
