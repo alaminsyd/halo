@@ -12,7 +12,6 @@
 #include <time.h>
 
 #include "pages_ca.h"
-#include "home_mqtt_ca.h"
 
 #include "aqi.h"
 #include "backlight.h"
@@ -477,6 +476,9 @@ void NetworkService::connectMqtt() {
   EvScope scope("mqtt-connect", 500);
   if (!mqttConfigured() || !wifiConnected()) return;
   const Settings& cfg = settings();
+  // 60 s keepalive: a blocking TLS handshake attempt must not expire
+  // an otherwise healthy session.
+  mqtt_.setKeepAlive(60);
   if (cfg.mqttPort == 8883) {
     // TLS listener (remote access). Credentials are encrypted; identity
     // is not pinned because internal RAM cannot afford CA chain parsing
@@ -1779,7 +1781,10 @@ void NetworkService::loop() {
 
   if (wifiConnected() && mqttConfigured()) {
     if (!mqtt_.connected()) {
-      if (millis() - lastMqttTryMs_ > 5000) {
+      // TLS handshakes are heap-tight on this chip; retrying every 5 s
+      // thrashes the heap, so back off to 30 s on port 8883.
+      uint32_t retryMs = settings().mqttPort == 8883 ? 30000UL : 5000UL;
+      if (millis() - lastMqttTryMs_ > retryMs) {
         lastMqttTryMs_ = millis();
         connectMqtt();
       }
