@@ -23,6 +23,16 @@ class BleHub {
   // Distinct MACs seen by the proxy scan and retained in the snapshot slots.
   int discoveredCount() const;
 
+  struct SeenDevice {
+    char mac[18];
+    char name[32];
+    int rssi;
+    uint32_t seenMs;
+  };
+  static constexpr int kSeenMax = 16;
+  // Copy the currently retained scan slots into out (most-recent first).
+  int seenDevices(SeenDevice* out, int maxOut) const;
+
  private:
   void startStack();
   void startAdv();

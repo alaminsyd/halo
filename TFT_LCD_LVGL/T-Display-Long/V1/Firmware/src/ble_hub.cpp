@@ -253,6 +253,29 @@ BleHub& ble() {
 
 int BleHub::discoveredCount() const { return g_slotCount; }
 
+int BleHub::seenDevices(SeenDevice* out, int maxOut) const {
+  if (out == nullptr || maxOut <= 0) return 0;
+  int n = g_slotCount < maxOut ? g_slotCount : maxOut;
+  // Most recently seen first: simple insertion sort on a copy.
+  SeenDevice tmp[kSlots];
+  for (int i = 0; i < n; i++) {
+    strncpy(tmp[i].mac, g_slots[i].mac, sizeof(tmp[i].mac) - 1);
+    tmp[i].mac[sizeof(tmp[i].mac) - 1] = 0;
+    strncpy(tmp[i].name, g_slots[i].name, sizeof(tmp[i].name) - 1);
+    tmp[i].name[sizeof(tmp[i].name) - 1] = 0;
+    tmp[i].rssi = g_slots[i].rssi;
+    tmp[i].seenMs = g_slots[i].seenMs;
+  }
+  for (int i = 1; i < n; i++) {
+    SeenDevice v = tmp[i];
+    int j = i - 1;
+    while (j >= 0 && tmp[j].seenMs < v.seenMs) { tmp[j + 1] = tmp[j]; j--; }
+    tmp[j + 1] = v;
+  }
+  for (int i = 0; i < n; i++) out[i] = tmp[i];
+  return n;
+}
+
 void BleHub::startStack() {
   char name[20];
   haloBleName(name);

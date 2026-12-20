@@ -129,7 +129,7 @@ void NewsPage::build(lv_obj_t* tile) {
       lv_obj_set_style_text_align(r.when, LV_TEXT_ALIGN_RIGHT, 0);
     }
   };
-  makeSection("LOCAL NEWS - SBS", local_);
+  makeSection("LOCAL NEWS - ABC", local_);
   makeSection("INTERNATIONAL - BBC", intl_);
   emptyMsg_ = label(tile, "Fetching headlines...", &lv_font_montserrat_14, kMuted);
   lv_obj_set_width(emptyMsg_, lv_pct(100));

@@ -47,6 +47,8 @@ class HaloUi {
   void buildAir(lv_obj_t* tile);
   void buildGases(lv_obj_t* tile);
   void buildDevice(lv_obj_t* tile);
+  void buildBle(lv_obj_t* tile);
+  void refreshBle();
   void buildSettings(lv_obj_t* tile);
   void buildSettings2(lv_obj_t* tile);
   void buildSettings3(lv_obj_t* tile);
@@ -97,17 +99,18 @@ class HaloUi {
   UiStatus lastStatus_{};
   bool haveStatus_ = false;
   // Page order, left to right. Air stays the home page.
-  static constexpr int kPages = 10;
+  static constexpr int kPages = 11;
   static constexpr int kNewsPage = 0;
   static constexpr int kQuotePage = 1;
   static constexpr int kWeatherPage = 2;
   static constexpr int kAirPage = 3;
   static constexpr int kGasPage = 4;
   static constexpr int kDevicePage = 5;
-  static constexpr int kSettingsPage = 6;
-  static constexpr int kSettings2Page = 7;
-  static constexpr int kSettings3Page = 8;
-  static constexpr int kSettings4Page = 9;
+  static constexpr int kBlePage = 6;
+  static constexpr int kSettingsPage = 7;
+  static constexpr int kSettings2Page = 8;
+  static constexpr int kSettings3Page = 9;
+  static constexpr int kSettings4Page = 10;
   static constexpr int kOverlaySlot = 8;  // detail overlay header icons
   static constexpr int kReportSlot = 9;   // written-report overlay header icons
   lv_obj_t* tiles_[kPages] = {};
@@ -163,6 +166,11 @@ class HaloUi {
   lv_obj_t* ringEffectVal_ = nullptr;
   lv_obj_t* unitVal_ = nullptr;
   lv_obj_t* histIntVal_ = nullptr;
+  struct BleRow { lv_obj_t* box = nullptr; lv_obj_t* name = nullptr; lv_obj_t* mac = nullptr; lv_obj_t* rssi = nullptr; };
+  static constexpr int kBleRows = 8;
+  BleRow bleRows_[kBleRows];
+  lv_obj_t* bleStatus_ = nullptr;
+  lv_obj_t* bleEmpty_ = nullptr;
   lv_obj_t* connSsid_ = nullptr;
   lv_obj_t* connIp_ = nullptr;
   lv_obj_t* wifiSsidTa_ = nullptr;

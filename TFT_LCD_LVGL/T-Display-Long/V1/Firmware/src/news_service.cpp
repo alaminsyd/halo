@@ -178,7 +178,9 @@ void NewsService::run() {
         }
       }
     }
-    if ((lastQuoteMs_ == 0 || now - lastQuoteMs_ >= kQuoteMs) && network().wifiConnected()) {
+    if ((quoteWanted_ || lastQuoteMs_ == 0 || now - lastQuoteMs_ >= kQuoteMs) &&
+        network().wifiConnected()) {
+      quoteWanted_ = false;
       lastQuoteMs_ = now;
       fetchQuote();
     }
