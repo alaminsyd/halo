@@ -599,13 +599,12 @@ void WeatherPage::buildReport(lv_obj_t* tile) {
   lv_obj_t* summary = card(tile, LV_PCT(100), 52, 12, 10);
   lv_obj_set_flex_flow(summary, LV_FLEX_FLOW_COLUMN);
   lv_obj_set_flex_align(summary, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-  rTitle_ = label(summary, "FORECAST REPORT", &lv_font_montserrat_18, kText);
-  lv_obj_set_style_text_letter_space(rTitle_, 2, 0);
+  rTitle_ = label(summary, "FORECAST REPORT", &lv_font_montserrat_14, kText);
 
   lv_obj_t* bodyCard = card(tile, LV_PCT(100), LV_SIZE_CONTENT, 14, 12);
   lv_obj_set_flex_grow(bodyCard, 1);
   lv_obj_set_flex_flow(bodyCard, LV_FLEX_FLOW_COLUMN);
-  rBody_ = label(bodyCard, "", &lv_font_montserrat_14, kText);
+  rBody_ = label(bodyCard, "", &lv_font_montserrat_16, kText);
   lv_obj_set_width(rBody_, LV_PCT(100));
   lv_label_set_long_mode(rBody_, LV_LABEL_LONG_WRAP);
   reportBuilt_ = true;
