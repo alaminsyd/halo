@@ -387,7 +387,10 @@ void HaloUi::refreshBle() {
   snprintf(buf, sizeof(buf), "Scan %s  -  Adv %s  -  %d seen",
            ble().scanning() ? "ON" : "off", ble().advertising() ? "ON" : "off",
            ble().discoveredCount());
-  if (bleStatus_ != nullptr) lv_label_set_text(bleStatus_, buf);
+  if (bleStatus_ != nullptr) {
+    const char* cur = lv_label_get_text(bleStatus_);
+    if (cur == nullptr || strcmp(cur, buf) != 0) lv_label_set_text(bleStatus_, buf);
+  }
   BleHub::SeenDevice devs[BleHub::kSeenMax];
   int n = ble().seenDevices(devs, BleHub::kSeenMax);
   int shown = n < kBleRows ? n : kBleRows;
@@ -396,10 +399,16 @@ void HaloUi::refreshBle() {
     if (r.box == nullptr) continue;
     if (i < shown) {
       lv_obj_clear_flag(r.box, LV_OBJ_FLAG_HIDDEN);
-      lv_label_set_text(r.name, devs[i].name[0] ? devs[i].name : "(unnamed)");
-      lv_label_set_text(r.mac, devs[i].mac);
+      // Only touch labels whose text actually changed: every set_text
+      // reallocates and invalidates, and this runs on each reading update.
+      auto setIfChanged = [](lv_obj_t* l, const char* v) {
+        const char* cur = lv_label_get_text(l);
+        if (cur == nullptr || strcmp(cur, v) != 0) lv_label_set_text(l, v);
+      };
+      setIfChanged(r.name, devs[i].name[0] ? devs[i].name : "(unnamed)");
+      setIfChanged(r.mac, devs[i].mac);
       snprintf(buf, sizeof(buf), "%d dBm", devs[i].rssi);
-      lv_label_set_text(r.rssi, buf);
+      setIfChanged(r.rssi, buf);
     } else {
       lv_obj_add_flag(r.box, LV_OBJ_FLAG_HIDDEN);
     }
