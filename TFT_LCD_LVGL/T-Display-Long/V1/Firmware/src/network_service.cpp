@@ -1647,6 +1647,12 @@ void NetworkService::installFirmware() {
     copyNote(updateNote_, sizeof(updateNote_), "Busy fetching weather. Try again in a moment.");
     return;
   }
+  // The download/flash below blocks the main loop for far longer than the hang
+  // watchdog's threshold, so pause it for the duration of the update.
+  struct WatchdogHold {
+    WatchdogHold() { evlogWatchdogHold(true); }
+    ~WatchdogHold() { evlogWatchdogHold(false); }
+  } dogHold;
   updating_ = true;
   refreshLatest();
   if (!updateKnown_ || cmpVersion(latestVersion_, HALO_FW_VERSION) <= 0) {

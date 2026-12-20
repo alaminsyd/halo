@@ -1,5 +1,6 @@
 #include <Arduino.h>
 #include <WiFi.h>
+#include <esp_heap_caps.h>
 
 #include "aqi.h"
 #include "backlight.h"
@@ -24,6 +25,32 @@ uint32_t bootDownAt = 0;
 uint32_t lastLoopMs = 0;
 int lastWifi = -1;
 int lastMqtt = -1;
+volatile uint32_t g_loopBeatMs = 0;
+
+// Hang watchdog: the main loop can block forever (seen 2026-12-21: all three
+// LAN units froze together, MQTT keepalive expired, no WDT reset). A stalled
+// loop leaves no log line, so a second task logs the stage and restarts.
+// The RTC ring survives a software reset, so the HANG line is readable after.
+void loopDogTask(void*) {
+  for (;;) {
+    vTaskDelay(pdMS_TO_TICKS(1000));
+    if (evlogWatchdogHeld()) continue;
+    uint32_t beat = g_loopBeatMs;
+    if (beat == 0) continue;
+    uint32_t stalled = millis() - beat;
+    if (stalled > 60000UL) {
+      evlog("HANG loop stalled %lums stage=%u heap=%u min=%u intmax=%u mqtt=%d wifi=%d up=%lu",
+            (unsigned long)stalled, (unsigned)ring().stage(), (unsigned)ESP.getFreeHeap(),
+            (unsigned)ESP.getMinFreeHeap(),
+            (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL),
+            (int)network().mqttConnected(), (int)network().wifiConnected(),
+            (unsigned long)(millis() / 1000UL));
+      evlogSaveNow();
+      vTaskDelay(pdMS_TO_TICKS(500));
+      ESP.restart();
+    }
+  }
+}
 
 // Any loop stage that blocks this long is worth a line in the event log.
 void noteStage(const char* name, uint32_t startUs) {
@@ -59,10 +86,13 @@ void setup() {
   newsSvc().begin();
   pinMode(PIN_BOOT, INPUT_PULLUP);
   displayPump();
+  xTaskCreatePinnedToCore(loopDogTask, "loopdog", 3072, nullptr, 1, nullptr, 0);
 }
 
 void loop() {
   uint32_t loopNow = millis();
+  g_loopBeatMs = loopNow;
+  ring().markStage(0, 0);
   if (lastLoopMs != 0 && loopNow - lastLoopMs >= 1500) evlog("LOOPGAP %lums", (unsigned long)(loopNow - lastLoopMs));
   lastLoopMs = loopNow;
   backlight().refresh();

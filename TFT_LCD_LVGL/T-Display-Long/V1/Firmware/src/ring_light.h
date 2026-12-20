@@ -31,6 +31,7 @@ class RingLight {
   uint32_t maxFreezeUs() const { return maxFreezeUs_; }
   uint32_t freezeFails() const { return freezeFail_; }
   uint8_t lateStage() const { return lateStage_; }
+  uint8_t stage() const { return stage_; }
   uint8_t core() const { return core_; }
   uint32_t rmtHz() const { return rmtHz_; }
   uint32_t stageMaxUs(uint8_t stage) const { return stage < 4 ? stageMaxUs_[stage] : 0; }

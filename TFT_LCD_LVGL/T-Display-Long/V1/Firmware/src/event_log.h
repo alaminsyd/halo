@@ -15,6 +15,12 @@ void evlogTrace(const char* fmt, ...) __attribute__((format(printf, 1, 2)));
 // Periodic housekeeping: heap line, deferred flash save. Call from loop().
 void evlogTick();
 void evlogDump(String& out);
+// Write the ring tail to flash (NVS) immediately. Safe from the hang watchdog:
+// the main loop that normally saves it is blocked at that point.
+void evlogSaveNow();
+// Pause the hang watchdog while a blocking OTA download runs in the main loop.
+void evlogWatchdogHold(bool hold);
+bool evlogWatchdogHeld();
 
 // Logs when a scope took longer than the threshold, for finding what blocks.
 class EvScope {

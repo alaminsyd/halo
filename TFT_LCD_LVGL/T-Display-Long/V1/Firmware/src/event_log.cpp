@@ -31,6 +31,7 @@ portMUX_TYPE g_mux = portMUX_INITIALIZER_UNLOCKED;
 bool g_ready = false;
 bool g_dirty = false;      // notable lines not yet saved to flash
 bool g_saveNow = false;
+volatile bool g_watchdogHold = false;
 uint32_t g_lastSaveMs = 0;
 uint32_t g_lastHeapMs = 0;
 uint32_t g_heapLines = 0;
@@ -96,10 +97,10 @@ void saveToFlash() {
   static char* tailP = (char*)heap_caps_malloc(kSaveBytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   static char tailFallback[kSaveBytes];
   char* tail = tailP != nullptr ? tailP : tailFallback;
-  size_t n = ringRead(tail, sizeof(tail) - 1);
+  size_t n = ringRead(tail, kSaveBytes - 1);
   // Start at a line boundary so the saved text is not cut mid-line.
   size_t skip = 0;
-  if (n == sizeof(tail) - 1) {
+  if (n == kSaveBytes - 1) {
     while (skip < n && tail[skip] != '\n') skip++;
     if (skip < n) skip++;
   }
@@ -190,3 +191,9 @@ void evlogDump(String& out) {
     p.end();
   }
 }
+
+void evlogSaveNow() { saveToFlash(); }
+
+void evlogWatchdogHold(bool hold) { g_watchdogHold = hold; }
+
+bool evlogWatchdogHeld() { return g_watchdogHold; }
