@@ -68,11 +68,11 @@ void QuotePage::build(lv_obj_t* tile) {
   lv_obj_set_style_pad_all(c, 20, 0);
   lv_obj_set_style_pad_row(c, 16, 0);
   label(c, "QUOTE OF THE DAY", &lv_font_montserrat_12, kAccent);
-  quote_ = label(c, "Loading today's quote...", &lv_font_montserrat_28, kText);
+  quote_ = label(c, "Loading today's quote...", &lv_font_montserrat_18, kText);
   lv_obj_set_width(quote_, lv_pct(100));
   lv_label_set_long_mode(quote_, LV_LABEL_LONG_WRAP);
   lv_obj_set_style_text_align(quote_, LV_TEXT_ALIGN_CENTER, 0);
-  author_ = label(c, "", &lv_font_montserrat_18, kMuted);
+  author_ = label(c, "", &lv_font_montserrat_14, kMuted);
   updated_ = label(c, "", &lv_font_montserrat_12, kMuted);
 
   lv_obj_t* btn = lv_obj_create(tile);

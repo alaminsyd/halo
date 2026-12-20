@@ -342,10 +342,10 @@ void HaloUi::buildWeather(lv_obj_t* tile) {
 
 void HaloUi::buildBle(lv_obj_t* tile) {
   buildMenu(tile, kBlePage);
-  lv_obj_t* title = text(tile, "BLUETOOTH DEVICES", &lv_font_montserrat_18, kBleBlue);
-  lv_obj_align(title, LV_ALIGN_TOP_LEFT, 0, 56);
-  bleStatus_ = text(tile, "", &lv_font_montserrat_14, kMuted);
-  lv_obj_align(bleStatus_, LV_ALIGN_TOP_LEFT, 0, 84);
+  lv_obj_t* title = text(tile, "BLUETOOTH DEVICES", &lv_font_montserrat_14, kBleBlue);
+  lv_obj_align(title, LV_ALIGN_TOP_LEFT, 0, 52);
+  bleStatus_ = text(tile, "", &lv_font_montserrat_12, kMuted);
+  lv_obj_align(bleStatus_, LV_ALIGN_TOP_LEFT, 0, 74);
   lv_obj_t* col = lv_obj_create(tile);
   lv_obj_set_width(col, lv_pct(100));
   lv_obj_set_height(col, 480);
@@ -356,10 +356,11 @@ void HaloUi::buildBle(lv_obj_t* tile) {
   lv_obj_set_style_bg_opa(col, LV_OPA_TRANSP, 0);
   lv_obj_set_style_border_width(col, 0, 0);
   lv_obj_set_style_pad_all(col, 0, 0);
-  lv_obj_clear_flag(col, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_clear_flag(col, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_set_scroll_dir(col, LV_DIR_VER);
   for (int i = 0; i < kBleRows; i++) {
     BleRow& r = bleRows_[i];
-    r.box = card(col, 54);
+    r.box = card(col, 48);
     lv_obj_set_flex_flow(r.box, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(r.box, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_t* left = lv_obj_create(r.box);
@@ -381,7 +382,7 @@ void HaloUi::buildBle(lv_obj_t* tile) {
 
 void HaloUi::refreshBle() {
   char buf[96];
-  snprintf(buf, sizeof(buf), "Scanning %s  |  Advertising %s  |  %d device(s) seen",
+  snprintf(buf, sizeof(buf), "Scan %s  -  Adv %s  -  %d seen",
            ble().scanning() ? "ON" : "off", ble().advertising() ? "ON" : "off",
            ble().discoveredCount());
   if (bleStatus_ != nullptr) lv_label_set_text(bleStatus_, buf);
