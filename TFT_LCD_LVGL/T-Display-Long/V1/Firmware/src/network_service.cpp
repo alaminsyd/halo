@@ -477,7 +477,8 @@ void NetworkService::onStaReady() {
 void NetworkService::tlsBorrow() {
   const Settings& cfg = settings();
   if (cfg.mqttPort != 8883) return;  // plain MQTT holds no TLS buffers
-  tlsBorrowed_ = true;
+  tlsBorrowed_++;
+  if (tlsBorrowed_ > 1) return;  // already borrowed by an outer scope
   // The main loop notices the flag and drops the TLS session (never
   // touch the MQTT client from another task).
   uint32_t start = millis();
@@ -485,8 +486,9 @@ void NetworkService::tlsBorrow() {
 }
 
 void NetworkService::tlsRelease() {
-  if (!tlsBorrowed_) return;
-  tlsBorrowed_ = false;
+  if (tlsBorrowed_ <= 0) return;
+  tlsBorrowed_--;
+  if (tlsBorrowed_ > 0) return;
   lastMqttTryMs_ = 0;  // reconnect on the next loop pass
 }
 

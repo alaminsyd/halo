@@ -85,7 +85,7 @@ class NetworkService {
   bool updateKnown_ = false;
   bool installRequested_ = false;
   bool updating_ = false;
-  bool tlsBorrowed_ = false;
+  int tlsBorrowed_ = 0;  // nesting counter: main loop reconnects at 0
   uint32_t lastMqttTryMs_ = 0;
   uint32_t lastStateMs_ = 0;
   uint32_t lastResyncMs_ = 0;

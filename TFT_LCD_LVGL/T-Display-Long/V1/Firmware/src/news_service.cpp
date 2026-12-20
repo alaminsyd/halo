@@ -164,6 +164,7 @@ void NewsService::run() {
     if (refreshWanted_ || lastFetch == 0 || now - lastFetch >= kRefreshMs) {
       refreshWanted_ = false;
       lastFetch = now;
+      network().tlsBorrow();  // one borrow for the whole fetch cycle
       if (!network().wifiConnected()) {
         state_ = NewsState::NoWifi;
       } else {
@@ -217,6 +218,7 @@ void NewsService::run() {
           if (!data_.valid) state_ = NewsState::Failed;
         }
       }
+      network().tlsRelease();
     }
     if ((quoteWanted_ || lastQuoteMs_ == 0 || now - lastQuoteMs_ >= kQuoteMs) &&
         network().wifiConnected()) {
