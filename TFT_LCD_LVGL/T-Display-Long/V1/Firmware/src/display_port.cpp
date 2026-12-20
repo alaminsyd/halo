@@ -2,11 +2,26 @@
 
 #include <Arduino.h>
 #include <driver/spi_master.h>
+#include <esp_heap_caps.h>
 #include <lvgl.h>
 #include <string.h>
 
 #include "backlight.h"
 #include "board_pins.h"
+
+// LVGL memory backed by PSRAM (see LV_MEM_CUSTOM in lv_conf.h). Keeping the
+// object pool out of internal RAM leaves room for the Wi-Fi/BLE stacks.
+extern "C" {
+void* lv_psram_alloc(size_t size) {
+  return heap_caps_malloc(size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+}
+void lv_psram_free(void* p) { free(p); }
+void* lv_psram_realloc(void* p, size_t new_size) {
+  if (p == nullptr) return lv_psram_alloc(new_size);
+  if (new_size == 0) { lv_psram_free(p); return nullptr; }
+  return heap_caps_realloc(p, new_size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+}
+}
 
 namespace {
 spi_device_handle_t g_spi = nullptr;

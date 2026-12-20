@@ -275,10 +275,10 @@ void HaloUi::begin() {
   lastAutoMs_ = millis();
 }
 
-void HaloUi::buildMenu(lv_obj_t* tile, int slot, const char* name) {
-  // One header on every page: status icons left, page name centred, clock
-  // right. The BLE rune is blue while the proxy pipeline is live
-  // (advertising + scanning + MQTT up) and grey otherwise.
+void HaloUi::buildMenu(lv_obj_t* tile, int slot) {
+  // One header on every page: status icons left, clock right. The BLE rune
+  // is blue while the proxy pipeline is live (advertising + scanning +
+  // MQTT up) and grey otherwise.
   lv_obj_t* header = lv_obj_create(tile);
   lv_obj_set_width(header, lv_pct(100));
   lv_obj_set_height(header, 26);
@@ -313,22 +313,19 @@ void HaloUi::buildMenu(lv_obj_t* tile, int slot, const char* name) {
   lv_img_set_src(mqttIcon_[slot], &kMqttOffIcon);
   lv_obj_clear_flag(mqttIcon_[slot], LV_OBJ_FLAG_CLICKABLE);
 
-  lv_obj_t* title = text(header, name, &lv_font_montserrat_12, kMuted);
-  lv_obj_set_flex_grow(title, 1);
-  lv_obj_set_style_text_align(title, LV_TEXT_ALIGN_CENTER, 0);
   timeLabel_[slot] = text(header, "--:--", &lv_font_montserrat_18, kText);
 }
 
 void HaloUi::buildWeather(lv_obj_t* tile) {
   lv_obj_set_flex_align(tile, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-  buildMenu(tile, kWeatherPage, "WEATHER");
+  buildMenu(tile, kWeatherPage);
   weatherPage_.build(tile);
 }
 
 void HaloUi::buildAir(lv_obj_t* tile) {
   lv_obj_set_flex_align(tile, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
   lv_obj_set_style_pad_row(tile, 0, 0);
-  buildMenu(tile, kAirPage, "AIR");
+  buildMenu(tile, kAirPage);
 
   lv_obj_t* aqi = card(tile, 74);
   lv_obj_set_style_pad_all(aqi, 4, 0);
@@ -432,7 +429,7 @@ void HaloUi::buildGases(lv_obj_t* tile) {
   lv_obj_set_flex_align(tile, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
   lv_obj_set_style_pad_row(tile, 0, 0);
 
-  buildMenu(tile, kGasPage, "GASES");
+  buildMenu(tile, kGasPage);
 
   const char* names[] = {"CO", "NO2", "H2", "CH4", "Ethanol", "NH3", "NOx"};
   const char* units[] = {"ppm", "ppm", "ppm", "ppm", "ppm", "ppm", "idx"};
@@ -457,7 +454,7 @@ void HaloUi::buildGases(lv_obj_t* tile) {
 }
 
 void HaloUi::buildDevice(lv_obj_t* tile) {
-  buildMenu(tile, kDevicePage, "DEVICE");
+  buildMenu(tile, kDevicePage);
 
   // Temperature unit: two buttons that behave as a radio group.
   lv_obj_t* units = card(tile, 78);
@@ -509,7 +506,7 @@ void HaloUi::buildSettings(lv_obj_t* tile) {
   // Usable tile height is 158 px (180 - top/bottom pads). Budget every
   // control against it or the last row clips off the bottom edge.
   lv_obj_set_style_pad_row(tile, 4, 0);
-  buildMenu(tile, kSettingsPage, "SETTINGS");
+  buildMenu(tile, kSettingsPage);
 
   // Ring light power, toggled locally (same runtime effect as the portal/MQTT
   // switch; showAir re-enables it automatically when air data arrives).
@@ -611,7 +608,7 @@ void HaloUi::buildSettings(lv_obj_t* tile) {
 
 void HaloUi::buildSettings2(lv_obj_t* tile) {
   lv_obj_set_style_pad_row(tile, 4, 0);
-  buildMenu(tile, kSettings2Page, "SETTINGS 2");
+  buildMenu(tile, kSettings2Page);
 
   auto makeToggle = [&](int id, const char* labelText) {
     lv_obj_t* row = rowCard(tile, 30);
@@ -678,7 +675,7 @@ void HaloUi::buildSettings2(lv_obj_t* tile) {
 
 void HaloUi::buildSettings3(lv_obj_t* tile) {
   lv_obj_set_style_pad_row(tile, 4, 0);
-  buildMenu(tile, kSettings3Page, "SETTINGS 3");
+  buildMenu(tile, kSettings3Page);
 
   auto makeToggle = [&](int id, const char* labelText) {
     lv_obj_t* row = rowCard(tile, 30);

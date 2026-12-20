@@ -33,7 +33,7 @@ class HaloUi {
   void prevPage();
 
  private:
-  void buildMenu(lv_obj_t* tile, int slot, const char* name);
+  void buildMenu(lv_obj_t* tile, int slot);
   void buildWeather(lv_obj_t* tile);
   void buildAir(lv_obj_t* tile);
   void buildGases(lv_obj_t* tile);

@@ -46,10 +46,12 @@
  *=========================*/
 
 /*1: use custom malloc/free, 0: use the built-in `lv_mem_alloc()` and `lv_mem_free()`*/
-#define LV_MEM_CUSTOM 0
+/* Custom PSRAM allocator: the built-in pool sits in internal RAM and starves
+ * the Wi-Fi driver once all seven pages are resident. */
+#define LV_MEM_CUSTOM 1
 #if LV_MEM_CUSTOM == 0
  /*Size of the memory available for `lv_mem_alloc()` in bytes (>= 2kB)*/
- #define LV_MEM_SIZE (64U * 1024U) /*[bytes]*/
+ #define LV_MEM_SIZE (128U * 1024U) /*[bytes]*/
 
  /*Set an address for the memory pool instead of allocating it as a normal array. Can be in external SRAM too.*/
  #define LV_MEM_ADR 0 /*0: unused*/
@@ -60,10 +62,10 @@
  #endif
 
 #else /*LV_MEM_CUSTOM*/
- #define LV_MEM_CUSTOM_INCLUDE <stdlib.h> /*Header for the dynamic memory function*/
- #define LV_MEM_CUSTOM_ALLOC malloc
- #define LV_MEM_CUSTOM_FREE free
- #define LV_MEM_CUSTOM_REALLOC realloc
+ #define LV_MEM_CUSTOM_INCLUDE "lv_psram_pool.h" /*Header for the dynamic memory function*/
+ #define LV_MEM_CUSTOM_ALLOC lv_psram_alloc
+ #define LV_MEM_CUSTOM_FREE lv_psram_free
+ #define LV_MEM_CUSTOM_REALLOC lv_psram_realloc
 #endif /*LV_MEM_CUSTOM*/
 
 /*Number of the intermediate memory buffer used during rendering and other internal processing mechanisms.
