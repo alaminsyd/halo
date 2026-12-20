@@ -10,6 +10,7 @@
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
+#include <strings.h>
 
 #include "event_log.h"
 #include "network_service.h"
@@ -159,6 +160,17 @@ constexpr int kSlots = 16;
 AdvSlot g_slots[kSlots];
 int g_slotCount = 0;
 
+// Cache the last advertised-device copy for GATT proxy targets. We can't use
+// BLEScan::getResults(): setAdvertisedDeviceCallbacks(..., wantDuplicates=true)
+// bypasses the library's result store, so getResults() stays empty.
+struct TargetCache {
+  char mac[18];
+  BLEAdvertisedDevice dev;
+  bool seen;
+  uint32_t seenMs;
+};
+TargetCache g_targets[4];
+
 class HaloScanCallback : public BLEAdvertisedDeviceCallbacks {
   void onResult(BLEAdvertisedDevice dev) override {
     const char* mac = dev.getAddress().toString().c_str();
@@ -191,6 +203,32 @@ class HaloScanCallback : public BLEAdvertisedDeviceCallbacks {
     memcpy(slot->raw, dev.getPayload(), rawLen);
     slot->rawLen = (uint8_t)rawLen;
     slot->seenMs = millis();
+
+    // Remember target peripherals (by MAC) for fast GATT connects.
+    char listBuf[48];
+    strncpy(listBuf, settings().bleProxyMacs, sizeof(listBuf) - 1);
+    listBuf[sizeof(listBuf) - 1] = 0;
+    for (char* p = strtok(listBuf, ","); p != nullptr; p = strtok(nullptr, ",")) {
+      while (*p == ' ') p++;
+      if (strcasecmp(p, mac) != 0) continue;
+      TargetCache* tc = nullptr;
+      for (auto& t : g_targets) {
+        if (t.seen && strcasecmp(t.mac, mac) == 0) { tc = &t; break; }
+      }
+      if (tc == nullptr) {
+        for (auto& t : g_targets) {
+          if (!t.seen) { tc = &t; break; }
+        }
+      }
+      if (tc != nullptr) {
+        strncpy(tc->mac, mac, sizeof(tc->mac) - 1);
+        tc->mac[sizeof(tc->mac) - 1] = 0;
+        tc->dev = dev;
+        tc->seen = true;
+        tc->seenMs = millis();
+      }
+      break;
+    }
   }
 };
 HaloScanCallback g_scanCb;
@@ -205,6 +243,7 @@ const GattChar kGattChars[] = {
     {"0000ff00-0000-1000-8000-00805f9b34fb", "0000ff01-0000-1000-8000-00805f9b34fb", "ff01"},
     {"0000180f-0000-1000-8000-00805f9b34fb", "00002a19-0000-1000-8000-00805f9b34fb", "2a19"},
 };
+
 }  // namespace
 
 BleHub& ble() {
@@ -355,16 +394,24 @@ void BleHub::gattStep() {
   // Prefer the scan-cached advertised device: connect() from a bare address
   // scans for up to 30 s first, which stalls the loop badly.
   bool linked = false;
-  if (scan_ != nullptr) {
-    BLEScanResults res = static_cast<BLEScan*>(scan_)->getResults();
-    int n = res.getCount();
-    for (int i = 0; i < n; i++) {
-      BLEAdvertisedDevice dev = res.getDevice((uint32_t)i);
-      if (strcmp(dev.getAddress().toString().c_str(), mac) == 0) {
-        linked = client->connect(&dev);
-        break;
+  bool foundCached = false;
+  uint32_t cachedAgeMs = UINT32_MAX;
+  for (auto& t : g_targets) {
+    if (t.seen && strcasecmp(t.mac, mac) == 0) {
+      foundCached = true;
+      cachedAgeMs = millis() - t.seenMs;
+      if (cachedAgeMs <= 60000) {
+        linked = client->connect(&t.dev);
       }
+      break;
     }
+  }
+  evlog("BLE gatt try %s cached=%d age=%lu linked=%d", mac, (int)foundCached,
+        (unsigned long)cachedAgeMs, (int)linked);
+  if (!foundCached || cachedAgeMs > 60000) {
+    // No recent advertisement from the target: a bare-address connect would
+    // scan for up to 30 s and stall the loop for nothing.
+    return;
   }
   if (!linked && !client->connect(BLEAddress(mac))) {
     evlog("BLE gatt connect fail %s", mac);
