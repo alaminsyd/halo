@@ -740,6 +740,7 @@ void sliderRow(lv_obj_t* parent, lv_obj_t** sliderOut, lv_obj_t** pctOut, void (
   lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, 0);
   lv_obj_set_style_border_width(row, 0, 0);
   lv_obj_set_style_pad_all(row, 0, 0);
+  lv_obj_set_style_pad_left(row, 14, 0);
   lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
   lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
   lv_obj_set_style_pad_column(row, 6, 0);
@@ -751,7 +752,7 @@ void sliderRow(lv_obj_t* parent, lv_obj_t** sliderOut, lv_obj_t** pctOut, void (
   lv_obj_set_style_pad_all(slider, 0, LV_PART_MAIN);
   lv_obj_set_style_pad_ver(slider, -2, LV_PART_KNOB);
   lv_obj_set_style_pad_hor(slider, -2, LV_PART_KNOB);
-  lv_slider_set_range(slider, 20, 100);
+  lv_slider_set_range(slider, 0, 100);
   lv_obj_add_event_cb(slider, cb, LV_EVENT_VALUE_CHANGED, nullptr);
   if (releaseCb != nullptr) lv_obj_add_event_cb(slider, releaseCb, LV_EVENT_RELEASED, nullptr);
   *sliderOut = slider;
@@ -1149,7 +1150,7 @@ void HaloUi::toggleRing() {
 }
 
 void HaloUi::applyBrightness(int pct, bool persist) {
-  if (pct < 20) pct = 20;
+  if (pct < 0) pct = 0;
   if (pct > 100) pct = 100;
   uint8_t level = (uint8_t)((pct * 255) / 100);
   backlight().setLevel(level);

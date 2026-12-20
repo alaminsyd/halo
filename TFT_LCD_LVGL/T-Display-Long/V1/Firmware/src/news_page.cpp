@@ -74,22 +74,6 @@ void QuotePage::build(lv_obj_t* tile) {
   lv_obj_set_style_text_align(quote_, LV_TEXT_ALIGN_CENTER, 0);
   author_ = label(c, "", &lv_font_montserrat_14, kMuted);
   updated_ = label(c, "", &lv_font_montserrat_12, kMuted);
-
-  lv_obj_t* btn = lv_obj_create(tile);
-  lv_obj_set_width(btn, lv_pct(100));
-  lv_obj_set_height(btn, 56);
-  lv_obj_set_style_radius(btn, 14, 0);
-  lv_obj_set_style_border_width(btn, 0, 0);
-  lv_obj_set_style_pad_all(btn, 0, 0);
-  lv_obj_set_style_shadow_width(btn, 0, 0);
-  lv_obj_set_style_bg_color(btn, hex(0x2C3544), LV_PART_MAIN);
-  lv_obj_set_style_bg_opa(btn, LV_OPA_COVER, LV_PART_MAIN);
-  lv_obj_clear_flag(btn, LV_OBJ_FLAG_SCROLLABLE);
-  lv_obj_add_flag(btn, LV_OBJ_FLAG_CLICKABLE);
-  lv_obj_add_event_cb(btn, [](lv_event_t*) { newsSvc().requestQuote(); }, LV_EVENT_CLICKED, nullptr);
-  lv_obj_t* m = label(btn, "NEXT QUOTE", &lv_font_montserrat_18, kText);
-  lv_obj_center(m);
-  lv_obj_clear_flag(m, LV_OBJ_FLAG_CLICKABLE);
   built_ = true;
 }
 
