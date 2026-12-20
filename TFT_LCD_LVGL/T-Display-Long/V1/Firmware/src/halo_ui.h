@@ -36,8 +36,8 @@ class HaloUi {
  private:
   void buildMenu(lv_obj_t* tile, int slot);
   void buildWeather(lv_obj_t* tile);
-  void buildQuote(lv_obj_t* tile);
   void buildNews(lv_obj_t* tile);
+  void buildQuote(lv_obj_t* tile);
   void buildNewsOverlay();
   void hideNews();
   void openNewsDetail(int section, int index);
@@ -83,6 +83,7 @@ class HaloUi {
   static void onTaFocus(lv_event_t* e);
   static void onKbReady(lv_event_t* e);
   static void onSavePortalTap(lv_event_t* e);
+  static void onSaveWifiTap(lv_event_t* e);
   static void onToggleTap(lv_event_t* e);
   static void onLocSetTap(lv_event_t* e);
   static void onCycleStep(lv_event_t* e);
@@ -99,8 +100,8 @@ class HaloUi {
   // Page order, left to right. Air stays the home page.
   static constexpr int kPages = 10;
   static constexpr int kWeatherPage = 0;
-  static constexpr int kQuotePage = 1;
-  static constexpr int kNewsPage = 2;
+  static constexpr int kNewsPage = 1;
+  static constexpr int kQuotePage = 2;
   static constexpr int kAirPage = 3;
   static constexpr int kGasPage = 4;
   static constexpr int kDevicePage = 5;
@@ -169,6 +170,8 @@ class HaloUi {
   lv_obj_t* histIntVal_ = nullptr;
   lv_obj_t* connSsid_ = nullptr;
   lv_obj_t* connIp_ = nullptr;
+  lv_obj_t* wifiSsidTa_ = nullptr;
+  lv_obj_t* wifiPassTa_ = nullptr;
   lv_obj_t* portalUserTa_ = nullptr;
   lv_obj_t* portalPassTa_ = nullptr;
   lv_obj_t* portalStatus_ = nullptr;

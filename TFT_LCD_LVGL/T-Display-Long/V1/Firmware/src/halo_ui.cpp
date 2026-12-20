@@ -250,9 +250,9 @@ void HaloUi::begin() {
   weatherPage_.setOpenReportCallback([](int day) { ui().openWeatherReport(day); });
   buildDetailOverlay();
   buildReportOverlay();
-  buildQuote(tiles_[kQuotePage]);
   newsPage_.setOpenDetailCallback([](int sec, int idx) { ui().openNewsDetail(sec, idx); });
   buildNews(tiles_[kNewsPage]);
+  buildQuote(tiles_[kQuotePage]);
   buildNewsOverlay();
   buildAir(tiles_[kAirPage]);
   buildGases(tiles_[kGasPage]);
@@ -451,10 +451,12 @@ void HaloUi::hideWeatherDetail() {
   if (detailOverlay_ != nullptr && !lv_obj_has_flag(detailOverlay_, LV_OBJ_FLAG_HIDDEN)) {
     evlog("DETAIL closed");
     lv_obj_add_flag(detailOverlay_, LV_OBJ_FLAG_HIDDEN);
+    weatherPage_.onDetailHidden();
   }
 }
 
 void HaloUi::openWeatherDetail(int day) {
+  evlog("DETAIL opened day=%d", day);
   weatherPage_.showDetail(day);
   if (detailOverlay_ != nullptr) {
     lv_obj_clear_flag(detailOverlay_, LV_OBJ_FLAG_HIDDEN);
@@ -695,7 +697,7 @@ lv_obj_t* settingBlock(lv_obj_t* tile, const char* heading) {
   lv_obj_set_style_bg_opa(block, LV_OPA_COVER, 0);
   lv_obj_set_style_border_width(block, 0, 0);
   lv_obj_set_style_radius(block, 14, 0);
-  lv_obj_set_style_pad_all(block, 12, 0);
+  lv_obj_set_style_pad_all(block, 10, 0);
   lv_obj_set_style_shadow_width(block, 0, 0);
   lv_obj_set_flex_flow(block, LV_FLEX_FLOW_COLUMN);
   lv_obj_set_flex_align(block, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
@@ -743,17 +745,19 @@ void sliderRow(lv_obj_t* parent, lv_obj_t** sliderOut, lv_obj_t** pctOut, void (
   lv_obj_set_style_pad_all(row, 0, 0);
   lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
   lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-  lv_obj_set_style_pad_column(row, 10, 0);
+  lv_obj_set_style_pad_column(row, 6, 0);
   lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
   lv_obj_t* slider = lv_slider_create(row);
   lv_obj_set_flex_grow(slider, 1);
-  lv_obj_set_height(slider, 24);
+  lv_obj_set_width(slider, 0);
+  lv_obj_set_height(slider, 22);
+  lv_obj_set_style_pad_all(slider, 0, LV_PART_MAIN);
   lv_slider_set_range(slider, 20, 100);
   lv_obj_add_event_cb(slider, cb, LV_EVENT_VALUE_CHANGED, nullptr);
   if (releaseCb != nullptr) lv_obj_add_event_cb(slider, releaseCb, LV_EVENT_RELEASED, nullptr);
   *sliderOut = slider;
   *pctOut = text(row, "--%", &lv_font_montserrat_18, kMuted);
-  lv_obj_set_width(*pctOut, 56);
+  lv_obj_set_width(*pctOut, 44);
   lv_obj_set_style_text_align(*pctOut, LV_TEXT_ALIGN_RIGHT, 0);
 }
 
@@ -965,9 +969,11 @@ void HaloUi::buildSettings4(lv_obj_t* tile) {
   lv_textarea_set_text(portalPassTa_, settings().portalPass);
   greenPill(hotel, "SAVE", HaloUi::onSavePortalTap, LV_EVENT_CLICKED);
 
-  // Read-only connection summary, kept current by refresh().
-  lv_obj_t* connBlock = settingBlock(tile, "CONNECTION");
-  lv_obj_t* connRow = lv_obj_create(connBlock);
+  // Network: live connection summary, editable Wi-Fi credentials
+  // (password masked), then reboot. Saving credentials reboots so the
+  // new network takes effect cleanly, same as the portal.
+  lv_obj_t* netBlock = settingBlock(tile, "NETWORK");
+  lv_obj_t* connRow = lv_obj_create(netBlock);
   lv_obj_set_width(connRow, lv_pct(100));
   lv_obj_set_height(connRow, 30);
   lv_obj_set_style_bg_opa(connRow, LV_OPA_TRANSP, 0);
@@ -978,11 +984,12 @@ void HaloUi::buildSettings4(lv_obj_t* tile) {
   lv_obj_clear_flag(connRow, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
   connSsid_ = text(connRow, "--", &lv_font_montserrat_14, kText);
   connIp_ = text(connRow, "--", &lv_font_montserrat_14, kMuted);
-
-  // Refresh and reboot each on their own line.
-  lv_obj_t* actions = settingBlock(tile, "ACTIONS");
-  greyPill(actions, "REFRESH WEATHER", HaloUi::onWeatherRefreshTap, LV_EVENT_CLICKED);
-  greyPill(actions, "REBOOT (HOLD)", HaloUi::onRebootHold, LV_EVENT_LONG_PRESSED);
+  wifiSsidTa_ = fullTa(netBlock, "Wi-Fi network name", false);
+  lv_textarea_set_text(wifiSsidTa_, settings().wifiSsid);
+  wifiPassTa_ = fullTa(netBlock, "Wi-Fi password", true);
+  lv_textarea_set_text(wifiPassTa_, settings().wifiPass);
+  greenPill(netBlock, "SAVE WI-FI", HaloUi::onSaveWifiTap, LV_EVENT_CLICKED);
+  greyPill(netBlock, "REBOOT (HOLD)", HaloUi::onRebootHold, LV_EVENT_LONG_PRESSED);
 }
 
 void HaloUi::toggleSetting(ToggleId id) {
@@ -1215,6 +1222,22 @@ void HaloUi::onTaFocus(lv_event_t* e) {
 
 void HaloUi::onKbReady(lv_event_t* e) {
   if (ui().kb_ != nullptr) lv_obj_add_flag(ui().kb_, LV_OBJ_FLAG_HIDDEN);
+}
+
+void HaloUi::onSaveWifiTap(lv_event_t* e) {
+  if (touchDragged()) return;
+  Settings& cfg = settings();
+  const char* ssid = ui().wifiSsidTa_ != nullptr ? lv_textarea_get_text(ui().wifiSsidTa_) : "";
+  const char* pass = ui().wifiPassTa_ != nullptr ? lv_textarea_get_text(ui().wifiPassTa_) : "";
+  if (ssid[0]) {
+    strncpy(cfg.wifiSsid, ssid, sizeof(cfg.wifiSsid) - 1);
+    cfg.wifiSsid[sizeof(cfg.wifiSsid) - 1] = 0;
+  }
+  strncpy(cfg.wifiPass, pass, sizeof(cfg.wifiPass) - 1);
+  cfg.wifiPass[sizeof(cfg.wifiPass) - 1] = 0;
+  cfg.save();
+  evlog("SETTING wifi saved (%s), rebooting", cfg.wifiSsid);
+  network().requestReboot();
 }
 
 void HaloUi::onSavePortalTap(lv_event_t* e) {

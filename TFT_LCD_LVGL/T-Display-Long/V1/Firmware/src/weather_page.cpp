@@ -401,10 +401,11 @@ void WeatherPage::refresh(uint8_t tempUnit, bool clock24h, const char* ip) {
   WxData d;
   if (have && svc.snapshot(d)) {
     showData(d, tempUnit, clock24h);
-    if (detailBuilt_ && shownDay_ >= 0 &&
-        (shownVersion_ != 0xFFFFFFFF || detailUnit_ != tempUnit || detailClock_ != clock24h ||
+    if (detailVisible_ && detailBuilt_ && shownDay_ >= 0 &&
+        (lastDetailVersion_ != version || detailUnit_ != tempUnit || detailClock_ != clock24h ||
          shownDay_ != lastDetailDay_)) {
       showDetailFor(d, tempUnit, clock24h, shownDay_);
+      lastDetailVersion_ = version;
       lastDetailDay_ = shownDay_;
     }
     return;
@@ -466,7 +467,7 @@ void WeatherPage::buildDetailOverlay(lv_obj_t* tile) {
   lv_obj_add_flag(reportBtn, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_add_event_cb(reportBtn, WeatherPage::onReportTap, LV_EVENT_CLICKED,
                       (void*)(intptr_t)-1);
-  lv_obj_t* reportMark = label(reportBtn, "WRITTEN REPORT", &lv_font_montserrat_14, kText);
+  lv_obj_t* reportMark = label(reportBtn, "DETAIL REPORT", &lv_font_montserrat_14, kText);
   lv_obj_center(reportMark);
   lv_obj_clear_flag(reportMark, LV_OBJ_FLAG_CLICKABLE);
 
@@ -502,6 +503,8 @@ void WeatherPage::buildDetailOverlay(lv_obj_t* tile) {
 
 void WeatherPage::showDetail(int day) {
   shownDay_ = day;
+  detailVisible_ = true;
+  lastDetailVersion_ = 0xFFFFFFFF;  // force a fresh render on next refresh
   if (!detailBuilt_) return;
   WxData d;
   if (weather().snapshot(d)) {

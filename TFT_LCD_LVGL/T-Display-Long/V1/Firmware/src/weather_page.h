@@ -24,8 +24,9 @@ class WeatherPage {
   void tickAnim(uint32_t nowMs) {
     icon_.animate(nowMs);
     for (auto& r : rows_) r.icon.animate(nowMs);
-    if (detailBuilt_) dIcon_.animate(nowMs);
+    if (detailBuilt_ && detailVisible_) dIcon_.animate(nowMs);
   }
+  void onDetailHidden() { detailVisible_ = false; }
   void setOpenDetailCallback(void (*cb)(int day)) { openDetail_ = cb; }
   void setOpenReportCallback(void (*cb)(int day)) { openReport_ = cb; }
   void showDetail(int day);
@@ -100,6 +101,8 @@ class WeatherPage {
   uint8_t detailUnit_ = 255;
   bool detailClock_ = false;
   int lastDetailDay_ = -2;
+  uint32_t lastDetailVersion_ = 0xFFFFFFFF;
+  bool detailVisible_ = false;
 
   static WeatherPage* self_;
   void (*openDetail_)(int day) = nullptr;
