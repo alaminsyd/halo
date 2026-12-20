@@ -41,7 +41,7 @@ uint32_t g_contactMs = 0;
 uint32_t g_samples = 0;
 bool g_heldLogged = false;
 TouchStats g_stats;
-constexpr int kSwipePx = 36;
+constexpr int kSwipePx = 28;
 constexpr int kStablePx = 24;
 constexpr int kJumpPx = 70;
 constexpr uint8_t kNeedStable = 2;
@@ -54,6 +54,7 @@ constexpr int kDeadPx = 30;
 constexpr uint32_t kDeadClearMs = 2000;
 bool g_dead = false;
 bool g_stuckPending = false;
+int g_failRun = 0;  // consecutive failed reads while a contact is tracked
 int g_deadX = 0;
 int g_deadY = 0;
 uint32_t g_deadSeenMs = 0;
@@ -88,12 +89,13 @@ bool axsPresent(uint8_t addr) {
   return Wire1.requestFrom(addr, (uint8_t)8) == 8;
 }
 
-// CST3530 registers are 32-bit, sent most significant byte first. These
-// commands follow LilyGO's hyn_driver_for_esp32 (cst66xx family).
+// CST3530 registers are 32-bit, sent most significant byte first. The
+// address write must be followed by a repeated start, not a STOP, or the
+// following read returns stale/default-register data.
 bool cstCmd(uint32_t reg) {
   Wire1.beginTransmission(kCstAddr);
   for (int shift = 24; shift >= 0; shift -= 8) Wire1.write((uint8_t)(reg >> shift));
-  return Wire1.endTransmission() == 0;
+  return Wire1.endTransmission(false) == 0;
 }
 
 bool cstRead(uint32_t reg, uint8_t* buf, uint8_t len) {
@@ -250,10 +252,18 @@ void readCb(lv_indev_drv_t*, lv_indev_data_t* data) {
   int x = 0;
   int y = 0;
   if (!readPoint(x, y)) {
+    // The chip briefly has no report right after an ACK, so one failed
+    // read must not end a press: tolerate several before releasing.
+    if (g_tracking && ++g_failRun < 4) {
+      holdPoint(data, true);
+      return;
+    }
+    g_failRun = 0;
     releaseContact();
     holdPoint(data, false);
     return;
   }
+  g_failRun = 0;
   if (g_dead && inDeadZone(x, y)) {
     g_deadSeenMs = millis();
     g_tracking = false;
