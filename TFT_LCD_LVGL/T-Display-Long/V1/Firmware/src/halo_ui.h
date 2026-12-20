@@ -97,11 +97,13 @@ class HaloUi {
   static void onBiasClose(lv_event_t* e);
 
   lv_obj_t* tv_ = nullptr;
+  UiStatus lastStatus_{};
+  bool haveStatus_ = false;
   // Page order, left to right. Air stays the home page.
   static constexpr int kPages = 10;
-  static constexpr int kWeatherPage = 0;
-  static constexpr int kNewsPage = 1;
-  static constexpr int kQuotePage = 2;
+  static constexpr int kNewsPage = 0;
+  static constexpr int kQuotePage = 1;
+  static constexpr int kWeatherPage = 2;
   static constexpr int kAirPage = 3;
   static constexpr int kGasPage = 4;
   static constexpr int kDevicePage = 5;

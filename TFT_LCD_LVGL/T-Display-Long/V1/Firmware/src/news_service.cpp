@@ -155,8 +155,8 @@ void NewsService::run() {
       } else {
         state_ = NewsState::Loading;
         NewsData next = data_;
-        bool okLocal = fetchFeed("https://www.sbs.com.au/news/feed", "SBS", next.local, kNewsMax);
-        bool okIntl = fetchFeed("https://feeds.bbci.co.uk/news/rss.xml", "BBC", next.intl, kNewsMax);
+        bool okLocal = fetchFeed("https://news.google.com/rss/headlines/section/topic/NATION/edition/AU:en", "AU", next.local, kNewsMax);
+        bool okIntl = fetchFeed("https://news.google.com/rss/headlines/section/topic/WORLD/edition/AU:en", "World", next.intl, kNewsMax);
         if (okLocal || okIntl) {
           next.valid = true;
           next.fetchedMs = millis();
@@ -208,6 +208,8 @@ bool NewsService::fetchFeed(const char* url, const char* source, NewsItem* items
     if (extractTag(body, (size_t)itemStart, "title", title) &&
         extractTag(body, (size_t)itemStart, "description", desc)) {
       unescape(title);
+      int dash = title.lastIndexOf(" - ");
+      if (dash > 12) title = title.substring(0, dash);
       String clean = stripTags(desc);
       unescape(clean);
       NewsItem& it = items[found];

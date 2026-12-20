@@ -462,6 +462,9 @@ void HaloUi::openWeatherDetail(int day) {
     lv_obj_clear_flag(detailOverlay_, LV_OBJ_FLAG_HIDDEN);
     lv_obj_move_foreground(detailOverlay_);
   }
+  // Paint the header icons/clock immediately instead of waiting up to
+  // a second for the next clock tick.
+  if (haveStatus_) refreshClock(lastStatus_);
 }
 
 void HaloUi::buildReportOverlay() {
@@ -1590,6 +1593,8 @@ void HaloUi::stepBias(int dir) {
 }
 
 void HaloUi::loop(const UiStatus& status) {
+  lastStatus_ = status;
+  haveStatus_ = true;
   // A phantom press can long-press a row and open the offset editor, which
   // then blocks swiping. Close an editor that opened during that press.
   if (touchTakeStuck() && biasEdit_ >= 0 && millis() - biasOpenMs_ < 8000) {
