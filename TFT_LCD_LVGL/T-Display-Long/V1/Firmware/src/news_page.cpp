@@ -116,8 +116,9 @@ void NewsPage::build(lv_obj_t* tile) {
     Row& r = rows_[i];
     r.box = card(tile, 88);
     lv_obj_set_flex_flow(r.box, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(r.box, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_flex_align(r.box, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_column(r.box, 8, 0);
+    lv_obj_set_style_pad_top(r.box, 8, 0);
     r.idx = label(r.box, "", &lv_font_montserrat_14, kAccent);
     r.title = label(r.box, "", &lv_font_montserrat_14, kText);
     lv_obj_set_width(r.title, lv_pct(100));
