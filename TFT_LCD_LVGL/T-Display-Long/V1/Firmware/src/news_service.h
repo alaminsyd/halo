@@ -6,10 +6,11 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
 
-// Headlines and a daily quote from public feeds over HTTPS, independent of
-// Home Assistant: SBS (Australian) and BBC (international) RSS, ZenQuotes
-// for the quote. Fetched on a task so the UI loop never blocks on TLS.
-constexpr int kNewsMax = 4;
+// Top breaking headlines and a quote from public feeds over HTTPS,
+// independent of Home Assistant: ABC search + Google News World RSS
+// merged into one top-6 list, ZenQuotes for the quote. Fetched on a
+// task so the UI loop never blocks on TLS.
+constexpr int kTopNews = 6;
 
 struct NewsItem {
   char title[120] = "";
@@ -21,10 +22,8 @@ struct NewsItem {
 struct NewsData {
   bool valid = false;
   uint32_t fetchedMs = 0;
-  int nLocal = 0;
-  int nIntl = 0;
-  NewsItem local[kNewsMax];
-  NewsItem intl[kNewsMax];
+  int nItems = 0;
+  NewsItem items[kTopNews];
   char quote[220] = "";
   char author[60] = "";
 };

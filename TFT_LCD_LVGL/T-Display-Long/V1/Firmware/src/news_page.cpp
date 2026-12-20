@@ -110,27 +110,20 @@ void QuotePage::refresh() {
 }
 
 void NewsPage::build(lv_obj_t* tile) {
-  auto makeSection = [&](const char* heading, Row* rows) {
-    lv_obj_t* head = label(tile, heading, &lv_font_montserrat_12, kMuted);
-    lv_obj_set_width(head, lv_pct(100));
-    lv_obj_set_style_text_letter_space(head, 2, 0);
-    for (int i = 0; i < kNewsMax; i++) {
-      Row& r = rows[i];
-      r.box = card(tile, 66);
-      lv_obj_set_flex_flow(r.box, LV_FLEX_FLOW_ROW);
-      lv_obj_set_flex_align(r.box, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-      lv_obj_set_style_pad_column(r.box, 8, 0);
-      r.idx = label(r.box, "", &lv_font_montserrat_14, kAccent);
-      r.title = label(r.box, "", &lv_font_montserrat_12, kText);
-      lv_obj_set_width(r.title, 112);
-      lv_label_set_long_mode(r.title, LV_LABEL_LONG_WRAP);
-      r.when = label(r.box, "", &lv_font_montserrat_12, kMuted);
-      lv_obj_set_width(r.when, 34);
-      lv_obj_set_style_text_align(r.when, LV_TEXT_ALIGN_RIGHT, 0);
-    }
-  };
-  makeSection("LOCAL NEWS - ABC", local_);
-  makeSection("INTERNATIONAL - BBC", intl_);
+  for (int i = 0; i < kTopNews; i++) {
+    Row& r = rows_[i];
+    r.box = card(tile, 66);
+    lv_obj_set_flex_flow(r.box, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(r.box, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(r.box, 8, 0);
+    r.idx = label(r.box, "", &lv_font_montserrat_14, kAccent);
+    r.title = label(r.box, "", &lv_font_montserrat_12, kText);
+    lv_obj_set_width(r.title, 112);
+    lv_label_set_long_mode(r.title, LV_LABEL_LONG_WRAP);
+    r.when = label(r.box, "", &lv_font_montserrat_12, kMuted);
+    lv_obj_set_width(r.when, 34);
+    lv_obj_set_style_text_align(r.when, LV_TEXT_ALIGN_RIGHT, 0);
+  }
   emptyMsg_ = label(tile, "Fetching headlines...", &lv_font_montserrat_14, kMuted);
   lv_obj_set_width(emptyMsg_, lv_pct(100));
   lv_obj_set_style_text_align(emptyMsg_, LV_TEXT_ALIGN_CENTER, 0);
@@ -144,25 +137,22 @@ void NewsPage::refresh() {
   shownVersion_ = svc.version();
   NewsData d;
   bool have = svc.snapshot(d);
-  auto fill = [&](Row* rows, const NewsItem* items, int count) {
-    for (int i = 0; i < kNewsMax; i++) {
-      if (have && i < count && items[i].title[0]) {
-        lv_obj_clear_flag(rows[i].box, LV_OBJ_FLAG_HIDDEN);
-        char num[4];
-        snprintf(num, sizeof(num), "%d.", i + 1);
-        lv_label_set_text(rows[i].idx, num);
-        lv_label_set_text(rows[i].title, items[i].title);
-        char when[28];
-        shortWhen(items[i].when, when, sizeof(when));
-        lv_label_set_text(rows[i].when, when);
-      } else {
-        lv_obj_add_flag(rows[i].box, LV_OBJ_FLAG_HIDDEN);
-      }
+  for (int i = 0; i < kTopNews; i++) {
+    Row& r = rows_[i];
+    if (have && i < d.nItems && d.items[i].title[0]) {
+      lv_obj_clear_flag(r.box, LV_OBJ_FLAG_HIDDEN);
+      char num[4];
+      snprintf(num, sizeof(num), "%d.", i + 1);
+      lv_label_set_text(r.idx, num);
+      lv_label_set_text(r.title, d.items[i].title);
+      char when[28];
+      shortWhen(d.items[i].when, when, sizeof(when));
+      lv_label_set_text(r.when, when);
+    } else {
+      lv_obj_add_flag(r.box, LV_OBJ_FLAG_HIDDEN);
     }
-  };
-  fill(local_, d.local, d.nLocal);
-  fill(intl_, d.intl, d.nIntl);
-  if (have && (d.nLocal > 0 || d.nIntl > 0)) {
+  }
+  if (have && d.nItems > 0) {
     lv_obj_add_flag(emptyMsg_, LV_OBJ_FLAG_HIDDEN);
   } else {
     lv_obj_clear_flag(emptyMsg_, LV_OBJ_FLAG_HIDDEN);

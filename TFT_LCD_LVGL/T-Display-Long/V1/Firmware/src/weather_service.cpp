@@ -12,7 +12,7 @@
 #include "settings.h"
 
 namespace {
-constexpr uint32_t kRefreshMs = 30UL * 60UL * 1000UL;  // Open-Meteo updates about every 15 min
+constexpr uint32_t kRefreshMs = 10UL * 60UL * 1000UL;  // refresh every 10 minutes
 constexpr uint32_t kBootGraceMs = 25000;               // let Wi-Fi, MQTT and the update check settle
 // Never two forecast requests less than a minute apart, whatever the reason. Open-Meteo's free
 // tier allows under 10,000 calls a day, and a request with more than 10 variables counts as

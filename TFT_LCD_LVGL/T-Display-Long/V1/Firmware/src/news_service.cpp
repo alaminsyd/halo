@@ -13,8 +13,8 @@
 
 namespace {
 NewsService g_news;
-constexpr uint32_t kRefreshMs = 30 * 60 * 1000UL;
-constexpr uint32_t kQuoteMs = 60 * 60 * 1000UL;
+constexpr uint32_t kRefreshMs = 10 * 60 * 1000UL;
+constexpr uint32_t kQuoteMs = 30 * 60 * 1000UL;
 constexpr uint32_t kMinGapMs = 60000;
 constexpr size_t kBodyCap = 16384;
 
@@ -154,16 +154,34 @@ void NewsService::run() {
         state_ = NewsState::NoWifi;
       } else {
         state_ = NewsState::Loading;
-        NewsData next = data_;
-        bool okLocal = fetchFeed("https://news.google.com/rss/search?q=site:abc.net.au&hl=en-AU&gl=AU&ceid=AU:en", "ABC", next.local, kNewsMax);
-        bool okIntl = fetchFeed("https://news.google.com/rss/headlines/section/topic/WORLD/edition/AU:en", "World", next.intl, kNewsMax);
-        if (okLocal || okIntl) {
+        // Static: these exceed what fits comfortably alongside call
+        // frames on the 12 KB task stack.
+        static NewsItem au[kTopNews];
+        static NewsItem world[kTopNews];
+        bool okAu = fetchFeed("https://news.google.com/rss/search?q=site:abc.net.au&hl=en-AU&gl=AU&ceid=AU:en", "ABC", au, kTopNews);
+        bool okWorld = fetchFeed("https://news.google.com/rss/headlines/section/topic/WORLD/edition/AU:en", "World", world, kTopNews);
+        if (okAu || okWorld) {
+          // Merge newest-first feeds into one top-6 list, interleaving
+          // Australian and international stories regardless of origin.
+          static NewsData next;
+          next = data_;
+          int li = 0, wi = 0, out = 0;
+          while (out < kTopNews && (li < kTopNews || wi < kTopNews)) {
+            const NewsItem* pick = nullptr;
+            if (li < kTopNews && au[li].title[0] && (!okWorld || wi >= kTopNews || world[wi].title[0] == 0 || (out % 2 == 0))) {
+              pick = &au[li++];
+            } else if (wi < kTopNews && world[wi].title[0]) {
+              pick = &world[wi++];
+            } else if (li < kTopNews && au[li].title[0]) {
+              pick = &au[li++];
+            } else {
+              break;
+            }
+            next.items[out++] = *pick;
+          }
+          next.nItems = out;
           next.valid = true;
           next.fetchedMs = millis();
-          next.nLocal = okLocal ? kNewsMax : data_.nLocal;
-          next.nIntl = okIntl ? kNewsMax : data_.nIntl;
-          if (!okLocal) memcpy(next.local, data_.local, sizeof(next.local));
-          if (!okIntl) memcpy(next.intl, data_.intl, sizeof(next.intl));
           if (xSemaphoreTake(lock_, pdMS_TO_TICKS(500)) == pdTRUE) {
             data_ = next;
             version_++;
@@ -171,7 +189,7 @@ void NewsService::run() {
           }
           failures_ = 0;
           state_ = NewsState::Ok;
-          evlog("NEWS ok local=%d intl=%d", next.nLocal, next.nIntl);
+          evlog("NEWS ok items=%d au=%d world=%d", out, okAu ? 1 : 0, okWorld ? 1 : 0);
         } else {
           if (failures_ < 250) failures_++;
           if (!data_.valid) state_ = NewsState::Failed;
