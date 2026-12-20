@@ -16,6 +16,7 @@ struct UiStatus {
   bool bleAdv;
   bool bleScan;
   int bleFound;
+  bool bleProxyLive;  // advertising + scanning + MQTT up: proxy pipeline live
   int portalState;  // 0 idle, 1 online, 2 login ok, 3 login failed
   bool clock24h;
   uint8_t tempUnit;
@@ -32,7 +33,7 @@ class HaloUi {
   void prevPage();
 
  private:
-  void buildMenu(lv_obj_t* tile, int slot);
+  void buildMenu(lv_obj_t* tile, int slot, const char* name);
   void buildWeather(lv_obj_t* tile);
   void buildAir(lv_obj_t* tile);
   void buildGases(lv_obj_t* tile);
@@ -82,6 +83,7 @@ class HaloUi {
   static constexpr int kWeatherPage = 0;
   static constexpr int kAirPage = 1;
   static constexpr int kGasPage = 2;
+  static constexpr int kDevicePage = 3;
   static constexpr int kSettingsPage = 4;
   static constexpr int kSettings2Page = 5;
   static constexpr int kSettings3Page = 6;
@@ -98,9 +100,10 @@ class HaloUi {
   bool lastMqtt_ = false;
   uint8_t lastUnit_ = 255;
 
-  lv_obj_t* timeLabel_[3] = {};
-  lv_obj_t* wifiIcon_[3] = {};
-  lv_obj_t* mqttIcon_[3] = {};
+  lv_obj_t* timeLabel_[kPages] = {};
+  lv_obj_t* wifiIcon_[kPages] = {};
+  lv_obj_t* mqttIcon_[kPages] = {};
+  lv_obj_t* bleIcon_[kPages] = {};
   lv_obj_t* aqiValue_ = nullptr;
   lv_obj_t* aqiCat_ = nullptr;
   lv_obj_t* aqiRail_ = nullptr;

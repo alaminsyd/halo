@@ -104,6 +104,8 @@ void loop() {
   status.bleAdv = ble().advertising();
   status.bleScan = ble().scanning();
   status.bleFound = ble().discoveredCount();
+  status.bleProxyLive = settings().bleEnabled && ble().advertising() && ble().scanning() &&
+                        network().mqttConnected();
   status.clock24h = settings().clock24h;
   status.tempUnit = settings().tempUnit;
   status.ip = network().ip();

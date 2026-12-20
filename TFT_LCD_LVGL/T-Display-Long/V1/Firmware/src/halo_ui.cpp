@@ -1,5 +1,5 @@
 #include "halo_ui.h"
-#include "monogram_icon.h"
+#include "ble_icon.h"
 #include "status_icons.h"
 
 #include <Arduino.h>
@@ -28,6 +28,7 @@ constexpr uint32_t kCard = 0x141820;
 constexpr uint32_t kText = 0xF4F7FB;
 constexpr uint32_t kMuted = 0x93A0B5;
 constexpr uint32_t kGood = 0x3DDC97;
+constexpr uint32_t kBleBlue = 0x4DA6FF;
 constexpr uint32_t kMod = 0xE6C85C;
 constexpr uint32_t kUsg = 0xF0A04B;
 constexpr uint32_t kBad = 0xF07167;
@@ -59,6 +60,21 @@ lv_obj_t* card(lv_obj_t* parent, lv_coord_t height) {
   lv_obj_set_style_border_width(obj, 0, 0);
   lv_obj_set_style_radius(obj, 16, 0);
   lv_obj_set_style_pad_all(obj, 8, 0);
+  lv_obj_set_style_shadow_width(obj, 0, 0);
+  lv_obj_clear_flag(obj, LV_OBJ_FLAG_SCROLLABLE);
+  return obj;
+}
+
+// Settings control row styled like a dashboard card.
+lv_obj_t* rowCard(lv_obj_t* parent, lv_coord_t height) {
+  lv_obj_t* obj = lv_obj_create(parent);
+  lv_obj_set_width(obj, lv_pct(100));
+  lv_obj_set_height(obj, height);
+  lv_obj_set_style_bg_color(obj, hex(kCard), 0);
+  lv_obj_set_style_bg_opa(obj, LV_OPA_COVER, 0);
+  lv_obj_set_style_border_width(obj, 0, 0);
+  lv_obj_set_style_radius(obj, 12, 0);
+  lv_obj_set_style_pad_all(obj, 4, 0);
   lv_obj_set_style_shadow_width(obj, 0, 0);
   lv_obj_clear_flag(obj, LV_OBJ_FLAG_SCROLLABLE);
   return obj;
@@ -232,7 +248,7 @@ void HaloUi::begin() {
   buildWeather(tiles_[kWeatherPage]);
   buildAir(tiles_[kAirPage]);
   buildGases(tiles_[kGasPage]);
-  buildDevice(tiles_[kPages - 3]);
+  buildDevice(tiles_[kDevicePage]);
   buildSettings(tiles_[kSettingsPage]);
   buildSettings2(tiles_[kSettings2Page]);
   buildSettings3(tiles_[kSettings3Page]);
@@ -240,7 +256,7 @@ void HaloUi::begin() {
   lv_obj_set_tile_id(tv_, kAirPage, 0, LV_ANIM_OFF);
 
   lv_obj_t* dock = lv_obj_create(lv_layer_top());
-  lv_obj_set_size(dock, 52, 7);
+  lv_obj_set_size(dock, 96, 9);
   lv_obj_align(dock, LV_ALIGN_BOTTOM_MID, 0, 0);
   lv_obj_set_style_bg_opa(dock, LV_OPA_TRANSP, 0);
   lv_obj_set_style_border_width(dock, 0, 0);
@@ -250,7 +266,7 @@ void HaloUi::begin() {
   lv_obj_clear_flag(dock, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
   for (int i = 0; i < kPages; i++) {
     dots_[i] = lv_obj_create(dock);
-    lv_obj_set_size(dots_[i], 7, 7);
+    lv_obj_set_size(dots_[i], 8, 8);
     lv_obj_set_style_radius(dots_[i], LV_RADIUS_CIRCLE, 0);
     lv_obj_set_style_border_width(dots_[i], 0, 0);
     lv_obj_clear_flag(dots_[i], LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
@@ -259,7 +275,10 @@ void HaloUi::begin() {
   lastAutoMs_ = millis();
 }
 
-void HaloUi::buildMenu(lv_obj_t* tile, int slot) {
+void HaloUi::buildMenu(lv_obj_t* tile, int slot, const char* name) {
+  // One header on every page: status icons left, page name centred, clock
+  // right. The BLE rune is blue while the proxy pipeline is live
+  // (advertising + scanning + MQTT up) and grey otherwise.
   lv_obj_t* header = lv_obj_create(tile);
   lv_obj_set_width(header, lv_pct(100));
   lv_obj_set_height(header, 26);
@@ -267,7 +286,7 @@ void HaloUi::buildMenu(lv_obj_t* tile, int slot) {
   lv_obj_set_style_border_width(header, 0, 0);
   lv_obj_set_style_pad_all(header, 0, 0);
   lv_obj_set_flex_flow(header, LV_FLEX_FLOW_ROW);
-  lv_obj_set_flex_align(header, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_set_flex_align(header, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
   lv_obj_clear_flag(header, LV_OBJ_FLAG_SCROLLABLE);
 
   lv_obj_t* brand = lv_obj_create(header);
@@ -280,11 +299,11 @@ void HaloUi::buildMenu(lv_obj_t* tile, int slot) {
   lv_obj_set_flex_align(brand, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
   lv_obj_set_style_pad_column(brand, 6, 0);
   lv_obj_clear_flag(brand, LV_OBJ_FLAG_SCROLLABLE);
-  lv_obj_t* monogram = lv_img_create(brand);
-  lv_img_set_src(monogram, &kMonogramIcon);
-  lv_obj_set_style_img_recolor_opa(monogram, LV_OPA_COVER, 0);
-  lv_obj_set_style_img_recolor(monogram, hex(kText), 0);
-  lv_obj_clear_flag(monogram, LV_OBJ_FLAG_CLICKABLE);
+  bleIcon_[slot] = lv_img_create(brand);
+  lv_img_set_src(bleIcon_[slot], &kBleIcon);
+  lv_obj_set_style_img_recolor_opa(bleIcon_[slot], LV_OPA_COVER, 0);
+  lv_obj_set_style_img_recolor(bleIcon_[slot], hex(kMuted), 0);
+  lv_obj_clear_flag(bleIcon_[slot], LV_OBJ_FLAG_CLICKABLE);
   wifiIcon_[slot] = lv_img_create(brand);
   lv_img_set_src(wifiIcon_[slot], &kWifiIcon);
   lv_obj_set_style_img_recolor_opa(wifiIcon_[slot], LV_OPA_COVER, 0);
@@ -293,19 +312,23 @@ void HaloUi::buildMenu(lv_obj_t* tile, int slot) {
   mqttIcon_[slot] = lv_img_create(brand);
   lv_img_set_src(mqttIcon_[slot], &kMqttOffIcon);
   lv_obj_clear_flag(mqttIcon_[slot], LV_OBJ_FLAG_CLICKABLE);
+
+  lv_obj_t* title = text(header, name, &lv_font_montserrat_12, kMuted);
+  lv_obj_set_flex_grow(title, 1);
+  lv_obj_set_style_text_align(title, LV_TEXT_ALIGN_CENTER, 0);
   timeLabel_[slot] = text(header, "--:--", &lv_font_montserrat_18, kText);
 }
 
 void HaloUi::buildWeather(lv_obj_t* tile) {
   lv_obj_set_flex_align(tile, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-  buildMenu(tile, 2);
+  buildMenu(tile, kWeatherPage, "WEATHER");
   weatherPage_.build(tile);
 }
 
 void HaloUi::buildAir(lv_obj_t* tile) {
   lv_obj_set_flex_align(tile, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
   lv_obj_set_style_pad_row(tile, 0, 0);
-  buildMenu(tile, 0);
+  buildMenu(tile, kAirPage, "AIR");
 
   lv_obj_t* aqi = card(tile, 74);
   lv_obj_set_style_pad_all(aqi, 4, 0);
@@ -409,7 +432,7 @@ void HaloUi::buildGases(lv_obj_t* tile) {
   lv_obj_set_flex_align(tile, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
   lv_obj_set_style_pad_row(tile, 0, 0);
 
-  buildMenu(tile, 1);
+  buildMenu(tile, kGasPage, "GASES");
 
   const char* names[] = {"CO", "NO2", "H2", "CH4", "Ethanol", "NH3", "NOx"};
   const char* units[] = {"ppm", "ppm", "ppm", "ppm", "ppm", "ppm", "idx"};
@@ -434,7 +457,7 @@ void HaloUi::buildGases(lv_obj_t* tile) {
 }
 
 void HaloUi::buildDevice(lv_obj_t* tile) {
-  text(tile, "DEVICE", &lv_font_montserrat_14, kMuted);
+  buildMenu(tile, kDevicePage, "DEVICE");
 
   // Temperature unit: two buttons that behave as a radio group.
   lv_obj_t* units = card(tile, 78);
@@ -486,16 +509,11 @@ void HaloUi::buildSettings(lv_obj_t* tile) {
   // Usable tile height is 158 px (180 - top/bottom pads). Budget every
   // control against it or the last row clips off the bottom edge.
   lv_obj_set_style_pad_row(tile, 4, 0);
-  text(tile, "SETTINGS", &lv_font_montserrat_14, kMuted);
+  buildMenu(tile, kSettingsPage, "SETTINGS");
 
   // Ring light power, toggled locally (same runtime effect as the portal/MQTT
   // switch; showAir re-enables it automatically when air data arrives).
-  lv_obj_t* ringRow = lv_obj_create(tile);
-  lv_obj_set_width(ringRow, lv_pct(100));
-  lv_obj_set_height(ringRow, 32);
-  lv_obj_set_style_bg_opa(ringRow, LV_OPA_TRANSP, 0);
-  lv_obj_set_style_border_width(ringRow, 0, 0);
-  lv_obj_set_style_pad_all(ringRow, 0, 0);
+  lv_obj_t* ringRow = rowCard(tile, 30);
   lv_obj_set_flex_flow(ringRow, LV_FLEX_FLOW_ROW);
   lv_obj_set_flex_align(ringRow, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
   lv_obj_clear_flag(ringRow, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
@@ -514,12 +532,7 @@ void HaloUi::buildSettings(lv_obj_t* tile) {
   lv_obj_clear_flag(ringBtnLabel_, LV_OBJ_FLAG_CLICKABLE);
 
   // Screen brightness.
-  lv_obj_t* brightRow = lv_obj_create(tile);
-  lv_obj_set_width(brightRow, lv_pct(100));
-  lv_obj_set_height(brightRow, 32);
-  lv_obj_set_style_bg_opa(brightRow, LV_OPA_TRANSP, 0);
-  lv_obj_set_style_border_width(brightRow, 0, 0);
-  lv_obj_set_style_pad_all(brightRow, 0, 0);
+  lv_obj_t* brightRow = rowCard(tile, 30);
   lv_obj_set_flex_flow(brightRow, LV_FLEX_FLOW_ROW);
   lv_obj_set_flex_align(brightRow, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
   lv_obj_set_style_pad_column(brightRow, 12, 0);
@@ -568,6 +581,11 @@ void HaloUi::buildSettings(lv_obj_t* tile) {
     lv_textarea_set_one_line(ta, true);
     lv_textarea_set_password_mode(ta, password);
     lv_obj_set_style_text_font(ta, &lv_font_montserrat_14, 0);
+    lv_obj_set_style_text_color(ta, hex(kText), 0);
+    lv_obj_set_style_bg_color(ta, hex(0x0B1018), 0);
+    lv_obj_set_style_bg_opa(ta, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(ta, 1, 0);
+    lv_obj_set_style_border_color(ta, hex(0x2C3544), 0);
     lv_obj_add_event_cb(ta, HaloUi::onTaFocus, LV_EVENT_FOCUSED, nullptr);
     return ta;
   };
@@ -593,15 +611,10 @@ void HaloUi::buildSettings(lv_obj_t* tile) {
 
 void HaloUi::buildSettings2(lv_obj_t* tile) {
   lv_obj_set_style_pad_row(tile, 4, 0);
-  text(tile, "SETTINGS 2", &lv_font_montserrat_14, kMuted);
+  buildMenu(tile, kSettings2Page, "SETTINGS 2");
 
   auto makeToggle = [&](int id, const char* labelText) {
-    lv_obj_t* row = lv_obj_create(tile);
-    lv_obj_set_width(row, lv_pct(100));
-    lv_obj_set_height(row, 30);
-    lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_border_width(row, 0, 0);
-    lv_obj_set_style_pad_all(row, 0, 0);
+    lv_obj_t* row = rowCard(tile, 30);
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(row, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
@@ -627,25 +640,25 @@ void HaloUi::buildSettings2(lv_obj_t* tile) {
 
   // Weather location: typed with the keyboard, geocoded against Open-Meteo.
   // Feeds both the weather page and night-mode sunset/sunrise.
-  lv_obj_t* locRow = lv_obj_create(tile);
-  lv_obj_set_width(locRow, lv_pct(100));
-  lv_obj_set_height(locRow, 34);
-  lv_obj_set_style_bg_opa(locRow, LV_OPA_TRANSP, 0);
-  lv_obj_set_style_border_width(locRow, 0, 0);
-  lv_obj_set_style_pad_all(locRow, 0, 0);
+  lv_obj_t* locRow = rowCard(tile, 30);
   lv_obj_set_flex_flow(locRow, LV_FLEX_FLOW_ROW);
   lv_obj_set_flex_align(locRow, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
   lv_obj_set_style_pad_column(locRow, 8, 0);
   lv_obj_clear_flag(locRow, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
   text(locRow, "LOCATION", &lv_font_montserrat_14, kText);
   locTa_ = lv_textarea_create(locRow);
-  lv_obj_set_height(locTa_, 30);
+  lv_obj_set_height(locTa_, 26);
   lv_obj_set_flex_grow(locTa_, 1);
   lv_textarea_set_placeholder_text(locTa_,
                                    settings().place[0] ? settings().place : "City, Region");
   lv_textarea_set_max_length(locTa_, 40);
   lv_textarea_set_one_line(locTa_, true);
   lv_obj_set_style_text_font(locTa_, &lv_font_montserrat_14, 0);
+  lv_obj_set_style_text_color(locTa_, hex(kText), 0);
+  lv_obj_set_style_bg_color(locTa_, hex(0x0B1018), 0);
+  lv_obj_set_style_bg_opa(locTa_, LV_OPA_COVER, 0);
+  lv_obj_set_style_border_width(locTa_, 1, 0);
+  lv_obj_set_style_border_color(locTa_, hex(0x2C3544), 0);
   lv_obj_add_event_cb(locTa_, HaloUi::onTaFocus, LV_EVENT_FOCUSED, nullptr);
   lv_obj_t* setBtn = lv_obj_create(locRow);
   lv_obj_set_size(setBtn, 72, 30);
@@ -665,15 +678,10 @@ void HaloUi::buildSettings2(lv_obj_t* tile) {
 
 void HaloUi::buildSettings3(lv_obj_t* tile) {
   lv_obj_set_style_pad_row(tile, 4, 0);
-  text(tile, "SETTINGS 3", &lv_font_montserrat_14, kMuted);
+  buildMenu(tile, kSettings3Page, "SETTINGS 3");
 
   auto makeToggle = [&](int id, const char* labelText) {
-    lv_obj_t* row = lv_obj_create(tile);
-    lv_obj_set_width(row, lv_pct(100));
-    lv_obj_set_height(row, 30);
-    lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_border_width(row, 0, 0);
-    lv_obj_set_style_pad_all(row, 0, 0);
+    lv_obj_t* row = rowCard(tile, 30);
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(row, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
@@ -698,12 +706,7 @@ void HaloUi::buildSettings3(lv_obj_t* tile) {
   makeToggle(TglBlink, "STARTUP BLINK");
 
   // Page-cycle interval stepper, weather refresh, and hold-to-reboot.
-  lv_obj_t* action = lv_obj_create(tile);
-  lv_obj_set_width(action, lv_pct(100));
-  lv_obj_set_height(action, 32);
-  lv_obj_set_style_bg_opa(action, LV_OPA_TRANSP, 0);
-  lv_obj_set_style_border_width(action, 0, 0);
-  lv_obj_set_style_pad_all(action, 0, 0);
+  lv_obj_t* action = rowCard(tile, 30);
   lv_obj_set_flex_flow(action, LV_FLEX_FLOW_ROW);
   lv_obj_set_flex_align(action, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
   lv_obj_set_style_pad_column(action, 6, 0);
@@ -929,11 +932,14 @@ void HaloUi::refreshClock(const UiStatus& status) {
       snprintf(buf, sizeof(buf), "%d:%02d%s", hour, local.tm_min, local.tm_hour >= 12 ? "PM" : "AM");
     }
   }
-  for (int i = 0; i < 3; i++) {
+  for (int i = 0; i < kPages; i++) {
     if (timeLabel_[i] == nullptr) continue;
     lv_label_set_text(timeLabel_[i], buf);
     lv_obj_set_style_img_recolor(wifiIcon_[i], hex(status.wifi ? kGood : kBad), 0);
     lv_img_set_src(mqttIcon_[i], status.mqtt ? &kMqttOnIcon : &kMqttOffIcon);
+    if (bleIcon_[i] != nullptr) {
+      lv_obj_set_style_img_recolor(bleIcon_[i], hex(status.bleProxyLive ? kBleBlue : kMuted), 0);
+    }
   }
 }
 
