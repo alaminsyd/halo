@@ -60,26 +60,24 @@ void shortWhen(const char* when, char* out, size_t n) {
 }
 }  // namespace
 
-NewsPage* NewsPage::self_ = nullptr;
-
 void QuotePage::build(lv_obj_t* tile) {
-  lv_obj_t* c = card(tile, 520);
+  lv_obj_t* c = card(tile, LV_SIZE_CONTENT);
+  lv_obj_set_flex_grow(c, 1);
   lv_obj_set_flex_flow(c, LV_FLEX_FLOW_COLUMN);
   lv_obj_set_flex_align(c, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
   lv_obj_set_style_pad_all(c, 20, 0);
   lv_obj_set_style_pad_row(c, 16, 0);
   label(c, "QUOTE OF THE DAY", &lv_font_montserrat_12, kAccent);
-  lv_obj_t* mark = label(c, "\xE2\x80\x9C", &lv_font_montserrat_48, kAccent);
-  lv_obj_set_height(mark, 40);
   quote_ = label(c, "Loading today's quote...", &lv_font_montserrat_28, kText);
   lv_obj_set_width(quote_, lv_pct(100));
   lv_label_set_long_mode(quote_, LV_LABEL_LONG_WRAP);
   lv_obj_set_style_text_align(quote_, LV_TEXT_ALIGN_CENTER, 0);
   author_ = label(c, "", &lv_font_montserrat_18, kMuted);
   updated_ = label(c, "", &lv_font_montserrat_12, kMuted);
-  lv_obj_t* btn = lv_obj_create(c);
-  lv_obj_set_width(btn, lv_pct(80));
-  lv_obj_set_height(btn, 52);
+
+  lv_obj_t* btn = lv_obj_create(tile);
+  lv_obj_set_width(btn, lv_pct(100));
+  lv_obj_set_height(btn, 56);
   lv_obj_set_style_radius(btn, 14, 0);
   lv_obj_set_style_border_width(btn, 0, 0);
   lv_obj_set_style_pad_all(btn, 0, 0);
@@ -89,7 +87,7 @@ void QuotePage::build(lv_obj_t* tile) {
   lv_obj_clear_flag(btn, LV_OBJ_FLAG_SCROLLABLE);
   lv_obj_add_flag(btn, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_add_event_cb(btn, [](lv_event_t*) { newsSvc().requestQuote(); }, LV_EVENT_CLICKED, nullptr);
-  lv_obj_t* m = label(btn, "NEW QUOTE", &lv_font_montserrat_18, kText);
+  lv_obj_t* m = label(btn, "NEXT QUOTE", &lv_font_montserrat_18, kText);
   lv_obj_center(m);
   lv_obj_clear_flag(m, LV_OBJ_FLAG_CLICKABLE);
   built_ = true;
@@ -111,14 +109,7 @@ void QuotePage::refresh() {
   }
 }
 
-void NewsPage::onRowTap(lv_event_t* e) {
-  if (self_ == nullptr) return;
-  int packed = (int)(intptr_t)lv_event_get_user_data(e);
-  self_->openRow(packed >> 8, packed & 0xFF);
-}
-
 void NewsPage::build(lv_obj_t* tile) {
-  self_ = this;
   auto makeSection = [&](const char* heading, Row* rows) {
     lv_obj_t* head = label(tile, heading, &lv_font_montserrat_12, kMuted);
     lv_obj_set_width(head, lv_pct(100));
@@ -126,9 +117,6 @@ void NewsPage::build(lv_obj_t* tile) {
     for (int i = 0; i < kNewsMax; i++) {
       Row& r = rows[i];
       r.box = card(tile, 66);
-      lv_obj_add_flag(r.box, LV_OBJ_FLAG_CLICKABLE);
-      lv_obj_add_event_cb(r.box, NewsPage::onRowTap, LV_EVENT_CLICKED,
-                          (void*)(intptr_t)(((heading[0] == 'I' ? 1 : 0) << 8) | i));
       lv_obj_set_flex_flow(r.box, LV_FLEX_FLOW_ROW);
       lv_obj_set_flex_align(r.box, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
       lv_obj_set_style_pad_column(r.box, 8, 0);

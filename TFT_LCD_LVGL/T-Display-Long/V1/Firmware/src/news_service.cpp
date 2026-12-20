@@ -155,7 +155,7 @@ void NewsService::run() {
       } else {
         state_ = NewsState::Loading;
         NewsData next = data_;
-        bool okLocal = fetchFeed("https://news.google.com/rss/headlines/section/topic/NATION/edition/AU:en", "AU", next.local, kNewsMax);
+        bool okLocal = fetchFeed("https://news.google.com/rss/search?q=site:abc.net.au&hl=en-AU&gl=AU&ceid=AU:en", "ABC", next.local, kNewsMax);
         bool okIntl = fetchFeed("https://news.google.com/rss/headlines/section/topic/WORLD/edition/AU:en", "World", next.intl, kNewsMax);
         if (okLocal || okIntl) {
           next.valid = true;

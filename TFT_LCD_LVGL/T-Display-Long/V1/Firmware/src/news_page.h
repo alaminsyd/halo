@@ -26,7 +26,6 @@ class NewsPage {
  public:
   void build(lv_obj_t* tile);
   void refresh();
-  void setOpenDetailCallback(void (*cb)(int section, int index)) { openDetail_ = cb; }
 
  private:
   struct Row {
@@ -35,9 +34,6 @@ class NewsPage {
     lv_obj_t* title = nullptr;
     lv_obj_t* when = nullptr;
   };
-  static void onRowTap(lv_event_t* e);
-  void openRow(int section, int index) { if (openDetail_) openDetail_(section, index); }
-
   lv_obj_t* localHead_ = nullptr;
   lv_obj_t* intlHead_ = nullptr;
   lv_obj_t* emptyMsg_ = nullptr;
@@ -46,6 +42,4 @@ class NewsPage {
 
   bool built_ = false;
   uint32_t shownVersion_ = 0xFFFFFFFF;
-  static NewsPage* self_;
-  void (*openDetail_)(int section, int index) = nullptr;
 };

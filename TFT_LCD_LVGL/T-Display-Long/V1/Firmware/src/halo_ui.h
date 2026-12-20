@@ -38,9 +38,6 @@ class HaloUi {
   void buildWeather(lv_obj_t* tile);
   void buildNews(lv_obj_t* tile);
   void buildQuote(lv_obj_t* tile);
-  void buildNewsOverlay();
-  void hideNews();
-  void openNewsDetail(int section, int index);
   void buildDetailOverlay();
   void hideWeatherDetail();
   void buildReportOverlay();
@@ -113,7 +110,6 @@ class HaloUi {
   static constexpr int kSettings4Page = 9;
   static constexpr int kOverlaySlot = 8;  // detail overlay header icons
   static constexpr int kReportSlot = 9;   // written-report overlay header icons
-  static constexpr int kNewsSlot = 10;     // news-detail overlay header icons
   lv_obj_t* tiles_[kPages] = {};
   lv_obj_t* dots_[kPages] = {};
   WeatherPage weatherPage_;
@@ -135,10 +131,7 @@ class HaloUi {
   lv_obj_t* bleIcon_[kPages + 3] = {};
   lv_obj_t* detailOverlay_ = nullptr;
   lv_obj_t* reportOverlay_ = nullptr;
-  lv_obj_t* newsOverlay_ = nullptr;
-  lv_obj_t* nTitle_ = nullptr;
-  lv_obj_t* nMeta_ = nullptr;
-  lv_obj_t* nBody_ = nullptr;
+
   lv_obj_t* aqiValue_ = nullptr;
   lv_obj_t* aqiCat_ = nullptr;
   lv_obj_t* aqiRail_ = nullptr;
