@@ -483,13 +483,16 @@ void HaloUi::buildDevice(lv_obj_t* tile) {
 }
 
 void HaloUi::buildSettings(lv_obj_t* tile) {
+  // Usable tile height is 158 px (180 - top/bottom pads). Budget every
+  // control against it or the last row clips off the bottom edge.
+  lv_obj_set_style_pad_row(tile, 4, 0);
   text(tile, "SETTINGS", &lv_font_montserrat_14, kMuted);
 
   // Ring light power, toggled locally (same runtime effect as the portal/MQTT
   // switch; showAir re-enables it automatically when air data arrives).
   lv_obj_t* ringRow = lv_obj_create(tile);
   lv_obj_set_width(ringRow, lv_pct(100));
-  lv_obj_set_height(ringRow, 36);
+  lv_obj_set_height(ringRow, 32);
   lv_obj_set_style_bg_opa(ringRow, LV_OPA_TRANSP, 0);
   lv_obj_set_style_border_width(ringRow, 0, 0);
   lv_obj_set_style_pad_all(ringRow, 0, 0);
@@ -498,7 +501,7 @@ void HaloUi::buildSettings(lv_obj_t* tile) {
   lv_obj_clear_flag(ringRow, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
   text(ringRow, "RING LIGHT", &lv_font_montserrat_14, kText);
   ringBtn_ = lv_obj_create(ringRow);
-  lv_obj_set_size(ringBtn_, 96, 32);
+  lv_obj_set_size(ringBtn_, 96, 28);
   lv_obj_set_style_radius(ringBtn_, 16, 0);
   lv_obj_set_style_border_width(ringBtn_, 0, 0);
   lv_obj_set_style_pad_all(ringBtn_, 0, 0);
@@ -513,7 +516,7 @@ void HaloUi::buildSettings(lv_obj_t* tile) {
   // Screen brightness.
   lv_obj_t* brightRow = lv_obj_create(tile);
   lv_obj_set_width(brightRow, lv_pct(100));
-  lv_obj_set_height(brightRow, 36);
+  lv_obj_set_height(brightRow, 32);
   lv_obj_set_style_bg_opa(brightRow, LV_OPA_TRANSP, 0);
   lv_obj_set_style_border_width(brightRow, 0, 0);
   lv_obj_set_style_pad_all(brightRow, 0, 0);
@@ -531,12 +534,13 @@ void HaloUi::buildSettings(lv_obj_t* tile) {
   lv_obj_set_width(brightPct_, 52);
 
   // Captive-portal (hotel Wi-Fi) credentials, typed with the on-screen keyboard.
-  lv_obj_t* hotel = card(tile, 64);
+  lv_obj_t* hotel = card(tile, 58);
+  lv_obj_set_style_pad_all(hotel, 4, 0);
   lv_obj_set_flex_flow(hotel, LV_FLEX_FLOW_COLUMN);
   lv_obj_set_style_pad_row(hotel, 4, 0);
   lv_obj_t* head = lv_obj_create(hotel);
   lv_obj_set_width(head, lv_pct(100));
-  lv_obj_set_height(head, 22);
+  lv_obj_set_height(head, 18);
   lv_obj_set_style_bg_opa(head, LV_OPA_TRANSP, 0);
   lv_obj_set_style_border_width(head, 0, 0);
   lv_obj_set_style_pad_all(head, 0, 0);
@@ -547,7 +551,7 @@ void HaloUi::buildSettings(lv_obj_t* tile) {
   portalStatus_ = text(head, "", &lv_font_montserrat_12, kGood);
   lv_obj_t* row = lv_obj_create(hotel);
   lv_obj_set_width(row, lv_pct(100));
-  lv_obj_set_height(row, 32);
+  lv_obj_set_height(row, 28);
   lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, 0);
   lv_obj_set_style_border_width(row, 0, 0);
   lv_obj_set_style_pad_all(row, 0, 0);
@@ -557,7 +561,7 @@ void HaloUi::buildSettings(lv_obj_t* tile) {
   lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
   auto makeTa = [&](const char* placeholder, bool password) -> lv_obj_t* {
     lv_obj_t* ta = lv_textarea_create(row);
-    lv_obj_set_height(ta, 30);
+    lv_obj_set_height(ta, 26);
     lv_obj_set_flex_grow(ta, 1);
     lv_textarea_set_placeholder_text(ta, placeholder);
     lv_textarea_set_max_length(ta, 32);
@@ -572,7 +576,7 @@ void HaloUi::buildSettings(lv_obj_t* tile) {
   portalPassTa_ = makeTa("password", true);
   lv_textarea_set_text(portalPassTa_, settings().portalPass);
   lv_obj_t* saveBtn = lv_obj_create(row);
-  lv_obj_set_size(saveBtn, 74, 30);
+  lv_obj_set_size(saveBtn, 74, 26);
   lv_obj_set_style_radius(saveBtn, 15, 0);
   lv_obj_set_style_border_width(saveBtn, 0, 0);
   lv_obj_set_style_pad_all(saveBtn, 0, 0);
@@ -696,7 +700,7 @@ void HaloUi::buildSettings3(lv_obj_t* tile) {
   // Page-cycle interval stepper, weather refresh, and hold-to-reboot.
   lv_obj_t* action = lv_obj_create(tile);
   lv_obj_set_width(action, lv_pct(100));
-  lv_obj_set_height(action, 36);
+  lv_obj_set_height(action, 32);
   lv_obj_set_style_bg_opa(action, LV_OPA_TRANSP, 0);
   lv_obj_set_style_border_width(action, 0, 0);
   lv_obj_set_style_pad_all(action, 0, 0);
@@ -708,7 +712,7 @@ void HaloUi::buildSettings3(lv_obj_t* tile) {
   auto smallBtn = [&](const char* labelText, void (*cb)(lv_event_t*),
                       lv_event_code_t code, intptr_t arg, int w) -> lv_obj_t* {
     lv_obj_t* b = lv_obj_create(action);
-    lv_obj_set_size(b, w, 30);
+    lv_obj_set_size(b, w, 28);
     lv_obj_set_style_radius(b, 15, 0);
     lv_obj_set_style_border_width(b, 0, 0);
     lv_obj_set_style_pad_all(b, 0, 0);
