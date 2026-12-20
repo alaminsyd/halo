@@ -430,7 +430,7 @@ void HaloUi::buildDetailOverlay() {
   // swipe-out; without it the touch only reaches the input driver.
   lv_obj_set_scrollbar_mode(detailOverlay_, LV_SCROLLBAR_MODE_OFF);
   lv_obj_add_flag(detailOverlay_, LV_OBJ_FLAG_HIDDEN);
-  buildMenu(detailOverlay_, kOverlaySlot);
+  // No header on the detail page: content uses the full screen.
   weatherPage_.buildDetailOverlay(detailOverlay_);
   lv_obj_add_event_cb(detailOverlay_, [](lv_event_t* e) {
     int dir = lv_indev_get_gesture_dir(lv_event_get_indev(e));
@@ -459,13 +459,6 @@ void HaloUi::openWeatherDetail(int day) {
     lv_obj_clear_flag(detailOverlay_, LV_OBJ_FLAG_HIDDEN);
     lv_obj_move_foreground(detailOverlay_);
   }
-  // Paint the header icons/clock immediately instead of waiting up to
-  // a second for the next clock tick.
-  evlog("DETAIL header slot=%d timeLabel=%p wifi=%d mqtt=%d bleLive=%d",
-        (int)kOverlaySlot, (void*)timeLabel_[kOverlaySlot], haveStatus_ ? (int)lastStatus_.wifi : -1,
-        haveStatus_ ? (int)lastStatus_.mqtt : -1,
-        haveStatus_ ? (int)lastStatus_.bleProxyLive : -1);
-  if (haveStatus_) refreshClock(lastStatus_);
 }
 
 void HaloUi::buildReportOverlay() {
@@ -483,7 +476,7 @@ void HaloUi::buildReportOverlay() {
   lv_obj_set_flex_flow(reportOverlay_, LV_FLEX_FLOW_COLUMN);
   lv_obj_set_scrollbar_mode(reportOverlay_, LV_SCROLLBAR_MODE_OFF);
   lv_obj_add_flag(reportOverlay_, LV_OBJ_FLAG_HIDDEN);
-  buildMenu(reportOverlay_, kReportSlot);
+  // No header on the report page either: content uses the full screen.
   weatherPage_.buildReport(reportOverlay_);
   lv_obj_add_event_cb(reportOverlay_, [](lv_event_t* e) {
     int dir = lv_indev_get_gesture_dir(lv_event_get_indev(e));
