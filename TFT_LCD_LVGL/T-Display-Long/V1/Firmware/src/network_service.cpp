@@ -1689,6 +1689,12 @@ void NetworkService::handleApi() {
   doc["ip"] = ip_;
   doc["wifi"] = wifiConnected();
   doc["mqtt"] = mqtt_.connected();
+  doc["uptime_s"] = millis() / 1000UL;
+  doc["heap_free"] = (uint32_t)ESP.getFreeHeap();
+  doc["heap_min_free"] = (uint32_t)ESP.getMinFreeHeap();
+  doc["heap_largest_free"] = (uint32_t)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT);
+  doc["heap_internal_largest_free"] =
+      (uint32_t)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL);
   doc["ring_frames"] = ring().frames();
   doc["ring_late"] = ring().lateFrames();
   doc["ring_max_gap_ms"] = ring().maxGapMs();
