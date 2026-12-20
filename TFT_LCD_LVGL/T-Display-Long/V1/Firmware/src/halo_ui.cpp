@@ -196,21 +196,23 @@ void HaloUi::showPage(int page, const char* why) {
 }
 
 void HaloUi::swapDataPages() {
-  // Air and gases rotate. The weather and device pages stay out of the rotation.
-  showPage(page_ == kAirPage ? kGasPage : kAirPage, "auto-rotate");
+  // Auto-rotate cycles only through the headline set: News, Quote,
+  // Weather, Air. If the current page is outside the set, enter at News.
+  static const int kRotate[] = {kNewsPage, kQuotePage, kWeatherPage, kAirPage};
+  constexpr int kCount = sizeof(kRotate) / sizeof(kRotate[0]);
+  for (int i = 0; i < kCount; i++) {
+    if (page_ == kRotate[i]) {
+      showPage(kRotate[(i + 1) % kCount], "auto-rotate");
+      return;
+    }
+  }
+  showPage(kRotate[0], "auto-rotate");
 }
 
-void HaloUi::nextPage() {
-  const Settings& cfg = settings();
-  if (cfg.pageRotation && cfg.pageIntervalS > 0) swapDataPages();
-  else showPage(page_ + 1, "swipe-left");
-}
-
-void HaloUi::prevPage() {
-  const Settings& cfg = settings();
-  if (cfg.pageRotation && cfg.pageIntervalS > 0) swapDataPages();
-  else showPage(page_ - 1, "swipe-right");
-}
+// Manual swipes always navigate freely through every page, rotation on or
+// off. Rotation only takes over after pageIntervalS of touch inactivity.
+void HaloUi::nextPage() { showPage(page_ + 1, "swipe-left"); }
+void HaloUi::prevPage() { showPage(page_ - 1, "swipe-right"); }
 
 void HaloUi::begin() {
   lv_obj_t* screen = lv_scr_act();
