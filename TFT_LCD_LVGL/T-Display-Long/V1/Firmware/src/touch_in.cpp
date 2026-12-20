@@ -89,17 +89,20 @@ bool axsPresent(uint8_t addr) {
   return Wire1.requestFrom(addr, (uint8_t)8) == 8;
 }
 
-// CST3530 registers are 32-bit, sent most significant byte first. The
-// address write must be followed by a repeated start, not a STOP, or the
-// following read returns stale/default-register data.
+// CST3530 registers are 32-bit, sent most significant byte first. These
+// commands follow LilyGO's hyn_driver_for_esp32 (cst66xx family).
 bool cstCmd(uint32_t reg) {
   Wire1.beginTransmission(kCstAddr);
   for (int shift = 24; shift >= 0; shift -= 8) Wire1.write((uint8_t)(reg >> shift));
-  return Wire1.endTransmission(false) == 0;
+  return Wire1.endTransmission() == 0;
 }
 
 bool cstRead(uint32_t reg, uint8_t* buf, uint8_t len) {
-  if (!cstCmd(reg)) return false;
+  // Register reads need a repeated start: no STOP between the address
+  // write and the following read, or the chip returns stale data.
+  Wire1.beginTransmission(kCstAddr);
+  for (int shift = 24; shift >= 0; shift -= 8) Wire1.write((uint8_t)(reg >> shift));
+  if (Wire1.endTransmission(false) != 0) return false;
   if (Wire1.requestFrom(kCstAddr, len) != len) return false;
   for (uint8_t i = 0; i < len; i++) buf[i] = Wire1.read();
   return true;
