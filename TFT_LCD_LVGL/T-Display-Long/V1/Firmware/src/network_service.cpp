@@ -966,7 +966,12 @@ void NetworkService::onMqtt(char* topic, uint8_t* payload, unsigned int length) 
 void NetworkService::handleCmd(const char* cmd, const char* body) {
   Settings& cfg = settings();
   bool save = false;
-  if (strcmp(cmd, "switch/startup_blink") == 0) {
+  bool rediscover = false;
+  if (strcmp(cmd, "text/device_name") == 0) {
+    copyField(cfg.deviceName, sizeof(cfg.deviceName), body);
+    save = true;
+    rediscover = true;  // HA entity names are built from the device name
+  } else if (strcmp(cmd, "switch/startup_blink") == 0) {
     cfg.startupBlink = isOn(body);
     save = true;
   } else if (strcmp(cmd, "switch/clock_24h") == 0) {
@@ -1113,7 +1118,10 @@ void NetworkService::handleCmd(const char* cmd, const char* body) {
   if (save) {
     cfg.save();
     sensors().syncBias();
-    if (mqtt_.connected()) publishStates(true);
+    if (mqtt_.connected()) {
+      if (rediscover) publishDiscovery();
+      publishStates(true);
+    }
   }
 }
 
