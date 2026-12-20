@@ -38,6 +38,8 @@ class HaloUi {
   void buildGases(lv_obj_t* tile);
   void buildDevice(lv_obj_t* tile);
   void buildSettings(lv_obj_t* tile);
+  void buildSettings2(lv_obj_t* tile);
+  void buildSettings3(lv_obj_t* tile);
   void refresh(const UiStatus& status);
   void refreshClock(const UiStatus& status);
   void updateDots();
@@ -50,6 +52,11 @@ class HaloUi {
   void watchTap(lv_obj_t* obj, int id);
   void setUnit(uint8_t unit);
   void updateUnitButtons();
+  enum ToggleId : uint8_t { TglNight = 0, TglRotation, TglClock, TglAsc, TglBle, TglBlink };
+  void toggleSetting(ToggleId id);
+  void updateToggles();
+  void stepCycle(int dir);
+  void setLocationFromDevice();
   void toggleRing();
   void applyBrightness(int pct, bool persist);
   void savePortalCreds();
@@ -60,17 +67,24 @@ class HaloUi {
   static void onTaFocus(lv_event_t* e);
   static void onKbReady(lv_event_t* e);
   static void onSavePortalTap(lv_event_t* e);
+  static void onToggleTap(lv_event_t* e);
+  static void onLocSetTap(lv_event_t* e);
+  static void onCycleStep(lv_event_t* e);
+  static void onWeatherRefreshTap(lv_event_t* e);
+  static void onRebootHold(lv_event_t* e);
   static void onTileTap(lv_event_t* e);
   static void onBiasStep(lv_event_t* e);
   static void onBiasClose(lv_event_t* e);
 
   lv_obj_t* tv_ = nullptr;
   // Page order, left to right. Air stays the home page.
-  static constexpr int kPages = 5;
+  static constexpr int kPages = 7;
   static constexpr int kWeatherPage = 0;
   static constexpr int kAirPage = 1;
   static constexpr int kGasPage = 2;
   static constexpr int kSettingsPage = 4;
+  static constexpr int kSettings2Page = 5;
+  static constexpr int kSettings3Page = 6;
   lv_obj_t* tiles_[kPages] = {};
   lv_obj_t* dots_[kPages] = {};
   WeatherPage weatherPage_;
@@ -117,6 +131,11 @@ class HaloUi {
   lv_obj_t* portalPassTa_ = nullptr;
   lv_obj_t* portalStatus_ = nullptr;
   lv_obj_t* kb_ = nullptr;
+  lv_obj_t* tglBtn_[6] = {};
+  lv_obj_t* tglLabel_[6] = {};
+  lv_obj_t* locTa_ = nullptr;
+  lv_obj_t* locStatus_ = nullptr;
+  lv_obj_t* cycleVal_ = nullptr;
   lv_obj_t* biasShade_ = nullptr;
   lv_obj_t* biasTitle_ = nullptr;
   lv_obj_t* biasValue_ = nullptr;

@@ -9,14 +9,17 @@
 
 #include "aqi.h"
 #include "backlight.h"
+#include "ble_hub.h"
 #include "event_log.h"
 #include "board_pins.h"
 #include "halo_version.h"
 #include "network_service.h"
+#include "night_mode.h"
 #include "ring_light.h"
 #include "sensor_hub.h"
 #include "settings.h"
 #include "touch_in.h"
+#include "weather_service.h"
 
 namespace {
 HaloUi g_ui;
@@ -229,8 +232,11 @@ void HaloUi::begin() {
   buildWeather(tiles_[kWeatherPage]);
   buildAir(tiles_[kAirPage]);
   buildGases(tiles_[kGasPage]);
-  buildDevice(tiles_[kPages - 2]);
+  buildDevice(tiles_[kPages - 3]);
   buildSettings(tiles_[kSettingsPage]);
+  buildSettings2(tiles_[kSettings2Page]);
+  buildSettings3(tiles_[kSettings3Page]);
+  updateToggles();
   lv_obj_set_tile_id(tv_, kAirPage, 0, LV_ANIM_OFF);
 
   lv_obj_t* dock = lv_obj_create(lv_layer_top());
@@ -581,6 +587,256 @@ void HaloUi::buildSettings(lv_obj_t* tile) {
   lv_obj_clear_flag(saveMark, LV_OBJ_FLAG_CLICKABLE);
 }
 
+void HaloUi::buildSettings2(lv_obj_t* tile) {
+  lv_obj_set_style_pad_row(tile, 4, 0);
+  text(tile, "SETTINGS 2", &lv_font_montserrat_14, kMuted);
+
+  auto makeToggle = [&](int id, const char* labelText) {
+    lv_obj_t* row = lv_obj_create(tile);
+    lv_obj_set_width(row, lv_pct(100));
+    lv_obj_set_height(row, 30);
+    lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(row, 0, 0);
+    lv_obj_set_style_pad_all(row, 0, 0);
+    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+    text(row, labelText, &lv_font_montserrat_14, kText);
+    lv_obj_t* btn = lv_obj_create(row);
+    lv_obj_set_size(btn, 88, 28);
+    lv_obj_set_style_radius(btn, 14, 0);
+    lv_obj_set_style_border_width(btn, 0, 0);
+    lv_obj_set_style_pad_all(btn, 0, 0);
+    lv_obj_set_style_shadow_width(btn, 0, 0);
+    lv_obj_clear_flag(btn, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(btn, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(btn, HaloUi::onToggleTap, LV_EVENT_CLICKED, (void*)(intptr_t)id);
+    lv_obj_t* mark = text(btn, "OFF", &lv_font_montserrat_14, kText);
+    lv_obj_center(mark);
+    lv_obj_clear_flag(mark, LV_OBJ_FLAG_CLICKABLE);
+    tglBtn_[id] = btn;
+    tglLabel_[id] = mark;
+  };
+  makeToggle(TglNight, "NIGHT MODE");
+  makeToggle(TglRotation, "PAGE ROTATION");
+  makeToggle(TglClock, "24H CLOCK");
+
+  // Weather location: typed with the keyboard, geocoded against Open-Meteo.
+  // Feeds both the weather page and night-mode sunset/sunrise.
+  lv_obj_t* locRow = lv_obj_create(tile);
+  lv_obj_set_width(locRow, lv_pct(100));
+  lv_obj_set_height(locRow, 34);
+  lv_obj_set_style_bg_opa(locRow, LV_OPA_TRANSP, 0);
+  lv_obj_set_style_border_width(locRow, 0, 0);
+  lv_obj_set_style_pad_all(locRow, 0, 0);
+  lv_obj_set_flex_flow(locRow, LV_FLEX_FLOW_ROW);
+  lv_obj_set_flex_align(locRow, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_set_style_pad_column(locRow, 8, 0);
+  lv_obj_clear_flag(locRow, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+  text(locRow, "LOCATION", &lv_font_montserrat_14, kText);
+  locTa_ = lv_textarea_create(locRow);
+  lv_obj_set_height(locTa_, 30);
+  lv_obj_set_flex_grow(locTa_, 1);
+  lv_textarea_set_placeholder_text(locTa_,
+                                   settings().place[0] ? settings().place : "City, Region");
+  lv_textarea_set_max_length(locTa_, 40);
+  lv_textarea_set_one_line(locTa_, true);
+  lv_obj_set_style_text_font(locTa_, &lv_font_montserrat_14, 0);
+  lv_obj_add_event_cb(locTa_, HaloUi::onTaFocus, LV_EVENT_FOCUSED, nullptr);
+  lv_obj_t* setBtn = lv_obj_create(locRow);
+  lv_obj_set_size(setBtn, 72, 30);
+  lv_obj_set_style_radius(setBtn, 15, 0);
+  lv_obj_set_style_border_width(setBtn, 0, 0);
+  lv_obj_set_style_pad_all(setBtn, 0, 0);
+  lv_obj_set_style_shadow_width(setBtn, 0, 0);
+  lv_obj_set_style_bg_color(setBtn, hex(kGood), LV_PART_MAIN);
+  lv_obj_set_style_bg_opa(setBtn, LV_OPA_COVER, LV_PART_MAIN);
+  lv_obj_clear_flag(setBtn, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_add_flag(setBtn, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_add_event_cb(setBtn, HaloUi::onLocSetTap, LV_EVENT_CLICKED, nullptr);
+  lv_obj_t* setMark = text(setBtn, "SET", &lv_font_montserrat_14, 0x04140C);
+  lv_obj_center(setMark);
+  lv_obj_clear_flag(setMark, LV_OBJ_FLAG_CLICKABLE);
+}
+
+void HaloUi::buildSettings3(lv_obj_t* tile) {
+  lv_obj_set_style_pad_row(tile, 4, 0);
+  text(tile, "SETTINGS 3", &lv_font_montserrat_14, kMuted);
+
+  auto makeToggle = [&](int id, const char* labelText) {
+    lv_obj_t* row = lv_obj_create(tile);
+    lv_obj_set_width(row, lv_pct(100));
+    lv_obj_set_height(row, 30);
+    lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(row, 0, 0);
+    lv_obj_set_style_pad_all(row, 0, 0);
+    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+    text(row, labelText, &lv_font_montserrat_14, kText);
+    lv_obj_t* btn = lv_obj_create(row);
+    lv_obj_set_size(btn, 88, 28);
+    lv_obj_set_style_radius(btn, 14, 0);
+    lv_obj_set_style_border_width(btn, 0, 0);
+    lv_obj_set_style_pad_all(btn, 0, 0);
+    lv_obj_set_style_shadow_width(btn, 0, 0);
+    lv_obj_clear_flag(btn, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(btn, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(btn, HaloUi::onToggleTap, LV_EVENT_CLICKED, (void*)(intptr_t)id);
+    lv_obj_t* mark = text(btn, "OFF", &lv_font_montserrat_14, kText);
+    lv_obj_center(mark);
+    lv_obj_clear_flag(mark, LV_OBJ_FLAG_CLICKABLE);
+    tglBtn_[id] = btn;
+    tglLabel_[id] = mark;
+  };
+  makeToggle(TglAsc, "CO2 AUTO-CAL");
+  makeToggle(TglBle, "BLE BROADCAST");
+  makeToggle(TglBlink, "STARTUP BLINK");
+
+  // Page-cycle interval stepper, weather refresh, and hold-to-reboot.
+  lv_obj_t* action = lv_obj_create(tile);
+  lv_obj_set_width(action, lv_pct(100));
+  lv_obj_set_height(action, 36);
+  lv_obj_set_style_bg_opa(action, LV_OPA_TRANSP, 0);
+  lv_obj_set_style_border_width(action, 0, 0);
+  lv_obj_set_style_pad_all(action, 0, 0);
+  lv_obj_set_flex_flow(action, LV_FLEX_FLOW_ROW);
+  lv_obj_set_flex_align(action, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_set_style_pad_column(action, 6, 0);
+  lv_obj_clear_flag(action, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+  text(action, "CYCLE", &lv_font_montserrat_12, kMuted);
+  auto smallBtn = [&](const char* labelText, void (*cb)(lv_event_t*),
+                      lv_event_code_t code, intptr_t arg, int w) -> lv_obj_t* {
+    lv_obj_t* b = lv_obj_create(action);
+    lv_obj_set_size(b, w, 30);
+    lv_obj_set_style_radius(b, 15, 0);
+    lv_obj_set_style_border_width(b, 0, 0);
+    lv_obj_set_style_pad_all(b, 0, 0);
+    lv_obj_set_style_shadow_width(b, 0, 0);
+    lv_obj_set_style_bg_color(b, hex(0x2C3544), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(b, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_clear_flag(b, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(b, cb, code, (void*)arg);
+    lv_obj_t* m = text(b, labelText, &lv_font_montserrat_14, kText);
+    lv_obj_center(m);
+    lv_obj_clear_flag(m, LV_OBJ_FLAG_CLICKABLE);
+    return b;
+  };
+  smallBtn("-", HaloUi::onCycleStep, LV_EVENT_CLICKED, -1, 34);
+  cycleVal_ = text(action, "--s", &lv_font_montserrat_14, kText);
+  lv_obj_set_width(cycleVal_, 56);
+  lv_obj_set_style_text_align(cycleVal_, LV_TEXT_ALIGN_CENTER, 0);
+  smallBtn("+", HaloUi::onCycleStep, LV_EVENT_CLICKED, 1, 34);
+  smallBtn("REFRESH", HaloUi::onWeatherRefreshTap, LV_EVENT_CLICKED, 0, 84);
+  smallBtn("REBOOT", HaloUi::onRebootHold, LV_EVENT_LONG_PRESSED, 0, 78);
+}
+
+void HaloUi::toggleSetting(ToggleId id) {
+  Settings& cfg = settings();
+  bool on = false;
+  switch (id) {
+    case TglNight: cfg.nightMode = !cfg.nightMode; on = cfg.nightMode; nightMode().refresh(); break;
+    case TglRotation:
+      cfg.pageRotation = !cfg.pageRotation;
+      if (cfg.pageRotation && cfg.pageIntervalS == 0) cfg.pageIntervalS = 30;
+      on = cfg.pageRotation;
+      break;
+    case TglClock: cfg.clock24h = !cfg.clock24h; on = cfg.clock24h; break;
+    case TglAsc: cfg.co2Asc = !cfg.co2Asc; on = cfg.co2Asc; sensors().requestAsc(cfg.co2Asc); break;
+    case TglBle: cfg.bleEnabled = !cfg.bleEnabled; on = cfg.bleEnabled; ble().apply(); break;
+    case TglBlink: cfg.startupBlink = !cfg.startupBlink; on = cfg.startupBlink; break;
+    default: return;
+  }
+  cfg.save();
+  evlog("SETTING %d %s", (int)id, on ? "on" : "off");
+  updateToggles();
+  network().publishTelemetry();
+}
+
+void HaloUi::updateToggles() {
+  const Settings& cfg = settings();
+  const bool states[6] = {cfg.nightMode, cfg.pageRotation, cfg.clock24h,
+                          cfg.co2Asc,     cfg.bleEnabled, cfg.startupBlink};
+  for (int i = 0; i < 6; i++) {
+    if (tglBtn_[i] == nullptr) continue;
+    bool on = states[i];
+    lv_label_set_text(tglLabel_[i], on ? "ON" : "OFF");
+    lv_obj_set_style_bg_color(tglBtn_[i], hex(on ? kGood : 0x2C3544), 0);
+    lv_obj_set_style_bg_opa(tglBtn_[i], LV_OPA_COVER, 0);
+    lv_obj_set_style_text_color(tglLabel_[i], hex(on ? 0x04140C : kText), 0);
+  }
+  if (cycleVal_ != nullptr) {
+    char buf[8];
+    snprintf(buf, sizeof(buf), "%us", cfg.pageIntervalS);
+    lv_label_set_text(cycleVal_, buf);
+  }
+}
+
+void HaloUi::stepCycle(int dir) {
+  Settings& cfg = settings();
+  int v = (int)cfg.pageIntervalS + dir * 10;
+  if (v < 0) v = 0;
+  if (v > 300) v = 300;
+  cfg.pageIntervalS = (uint16_t)v;
+  cfg.pageRotation = v > 0;
+  cfg.save();
+  evlog("SETTING page cycle %us", v);
+  updateToggles();
+  network().publishTelemetry();
+}
+
+void HaloUi::setLocationFromDevice() {
+  if (kb_ != nullptr) lv_obj_add_flag(kb_, LV_OBJ_FLAG_HIDDEN);
+  if (locTa_ == nullptr) return;
+  const char* query = lv_textarea_get_text(locTa_);
+  if (query[0] == 0) return;
+  float lat = 0, lon = 0;
+  char label[48] = {};
+  if (weather().geocode(query, lat, lon, label, sizeof(label))) {
+    Settings& cfg = settings();
+    cfg.nightLat = lat;
+    cfg.nightLon = lon;
+    strncpy(cfg.place, label, sizeof(cfg.place) - 1);
+    cfg.place[sizeof(cfg.place) - 1] = 0;
+    cfg.save();
+    nightMode().refresh();
+    weather().requestRefresh();
+    evlog("LOCATION set to %s %.3f,%.3f", label, lat, lon);
+    lv_textarea_set_placeholder_text(locTa_, label);
+    lv_textarea_set_text(locTa_, "");
+  } else {
+    evlog("LOCATION not found: %s", query);
+    lv_textarea_set_placeholder_text(locTa_, "not found - try again");
+  }
+}
+
+void HaloUi::onToggleTap(lv_event_t* e) {
+  if (touchDragged()) return;
+  ui().toggleSetting((ToggleId)(intptr_t)lv_event_get_user_data(e));
+}
+
+void HaloUi::onLocSetTap(lv_event_t* e) {
+  if (touchDragged()) return;
+  ui().setLocationFromDevice();
+}
+
+void HaloUi::onCycleStep(lv_event_t* e) {
+  if (touchDragged()) return;
+  ui().stepCycle((int)(intptr_t)lv_event_get_user_data(e));
+}
+
+void HaloUi::onWeatherRefreshTap(lv_event_t* e) {
+  if (touchDragged()) return;
+  weather().requestRefresh();
+  evlog("WEATHER manual refresh from device");
+}
+
+void HaloUi::onRebootHold(lv_event_t* e) {
+  evlog("REBOOT requested from device (long press)");
+  network().requestReboot();
+}
+
 void HaloUi::toggleRing() {
   ring().setPower(!ring().power());
   evlog("RING %s from device page", ring().power() ? "on" : "off");
@@ -828,6 +1084,7 @@ void HaloUi::refresh(const UiStatus& status) {
     lv_label_set_text(portalStatus_, msg);
     lv_obj_set_style_text_color(portalStatus_, hex(col), 0);
   }
+  updateToggles();
   if (biasEdit_ >= 0) showBiasValue();
 }
 

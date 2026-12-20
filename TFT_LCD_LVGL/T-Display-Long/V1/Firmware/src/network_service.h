@@ -24,6 +24,7 @@ class NetworkService {
     return mqtt_.publish(topic, payload, true);
   }
   bool takeReboot();
+  void requestReboot() { reboot_ = true; }
   void publishTelemetry();
   void forgetWifi();
   // Captive-portal login status: 0 idle, 1 online, 2 login ok, 3 failed.
