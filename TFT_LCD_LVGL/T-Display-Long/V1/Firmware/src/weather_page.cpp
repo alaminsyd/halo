@@ -427,8 +427,8 @@ void WeatherPage::refresh(uint8_t tempUnit, bool clock24h, const char* ip) {
   }
 }
 
-void WeatherPage::buildDetail(lv_obj_t* tile) {
-  lv_obj_set_flex_align(tile, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+void WeatherPage::buildDetailOverlay(lv_obj_t* tile) {
+  lv_obj_set_flex_align(tile, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 
   lv_obj_t* summary = card(tile, LV_PCT(100), 156, 16, 10);
   lv_obj_set_flex_flow(summary, LV_FLEX_FLOW_COLUMN);
@@ -476,8 +476,6 @@ void WeatherPage::buildDetail(lv_obj_t* tile) {
     }
   }
 
-  lv_obj_t* hint = label(tile, "Swipe back for forecast", &lv_font_montserrat_12, kFaint);
-  lv_obj_set_style_text_align(hint, LV_TEXT_ALIGN_CENTER, 0);
   detailBuilt_ = true;
 }
 
@@ -545,7 +543,10 @@ void WeatherPage::showDetailFor(const WxData& d, uint8_t unit, bool clock24h, in
     }
     const WxHour& h = d.hour[hi];
     char tb[8];
-    clockText(h.epoch, d.utcOffset, clock24h, tb, sizeof(tb));
+    int mins = (int)(((uint64_t)h.epoch + (uint64_t)d.utcOffset) % 86400UL / 60UL);
+    int hh = mins / 60;
+    if (clock24h) snprintf(tb, sizeof(tb), "%02d", hh);
+    else snprintf(tb, sizeof(tb), "%d%c", hh % 12 == 0 ? 12 : hh % 12, hh >= 12 ? 'p' : 'a');
     lv_label_set_text(cl.time, tb);
     snprintf(buf, sizeof(buf), "%.0f\xC2\xB0", convert(h.tempC, unit));
     lv_label_set_text(cl.temp, buf);

@@ -35,7 +35,8 @@ class HaloUi {
  private:
   void buildMenu(lv_obj_t* tile, int slot);
   void buildWeather(lv_obj_t* tile);
-  void buildDetail(lv_obj_t* tile);
+  void buildDetailOverlay();
+  void hideWeatherDetail();
   void openWeatherDetail(int day);
   void buildAir(lv_obj_t* tile);
   void buildGases(lv_obj_t* tile);
@@ -86,16 +87,16 @@ class HaloUi {
 
   lv_obj_t* tv_ = nullptr;
   // Page order, left to right. Air stays the home page.
-  static constexpr int kPages = 9;
+  static constexpr int kPages = 8;
   static constexpr int kWeatherPage = 0;
-  static constexpr int kDetailPage = 1;
-  static constexpr int kAirPage = 2;
-  static constexpr int kGasPage = 3;
-  static constexpr int kDevicePage = 4;
-  static constexpr int kSettingsPage = 5;
-  static constexpr int kSettings2Page = 6;
-  static constexpr int kSettings3Page = 7;
-  static constexpr int kSettings4Page = 8;
+  static constexpr int kAirPage = 1;
+  static constexpr int kGasPage = 2;
+  static constexpr int kDevicePage = 3;
+  static constexpr int kSettingsPage = 4;
+  static constexpr int kSettings2Page = 5;
+  static constexpr int kSettings3Page = 6;
+  static constexpr int kSettings4Page = 7;
+  static constexpr int kOverlaySlot = 8;  // detail overlay header icons
   lv_obj_t* tiles_[kPages] = {};
   lv_obj_t* dots_[kPages] = {};
   WeatherPage weatherPage_;
@@ -109,10 +110,11 @@ class HaloUi {
   bool lastMqtt_ = false;
   uint8_t lastUnit_ = 255;
 
-  lv_obj_t* timeLabel_[kPages] = {};
-  lv_obj_t* wifiIcon_[kPages] = {};
-  lv_obj_t* mqttIcon_[kPages] = {};
-  lv_obj_t* bleIcon_[kPages] = {};
+  lv_obj_t* timeLabel_[kPages + 1] = {};
+  lv_obj_t* wifiIcon_[kPages + 1] = {};
+  lv_obj_t* mqttIcon_[kPages + 1] = {};
+  lv_obj_t* bleIcon_[kPages + 1] = {};
+  lv_obj_t* detailOverlay_ = nullptr;
   lv_obj_t* aqiValue_ = nullptr;
   lv_obj_t* aqiCat_ = nullptr;
   lv_obj_t* aqiRail_ = nullptr;

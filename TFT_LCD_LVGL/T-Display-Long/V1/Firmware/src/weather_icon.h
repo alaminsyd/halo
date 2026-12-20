@@ -10,9 +10,13 @@ class WxIcon {
   void create(lv_obj_t* parent, int size);
   // wmo is an Open-Meteo / WMO weather code. Rebuilds only when it changes.
   void set(int wmo, bool day);
+  // Redraws with the next animation phase (sun rays rotate, drops fall,
+  // clouds drift). Cheap no-op between phase ticks.
+  void animate(uint32_t nowMs);
   lv_obj_t* obj() const { return box_; }
 
  private:
+  void draw(int phase);
   enum Group : uint8_t { Clear, Partly, Overcast, Fog, Drizzle, Rain, Snow, Thunder };
   static Group groupFor(int wmo, bool& heavy);
 
@@ -20,11 +24,12 @@ class WxIcon {
   lv_obj_t* disc(float cx, float cy, float w, float h, int kind);
   lv_obj_t* line(float x1, float y1, float x2, float y2, int kind);
   void cloud(float cx, float cy, float k, int kind);
-  void sun(float cx, float cy, float r, float rayIn, float rayOut);
+  void sun(float cx, float cy, float r, float rayIn, float rayOut, float rot);
   void moon(float cx, float cy, float r, bool stars);
 
   lv_obj_t* box_ = nullptr;
   int size_ = 0;
+  int phase_ = 0;
   int code_ = -1;
   int day_ = -1;
   int lineCount_ = 0;

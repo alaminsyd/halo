@@ -15,9 +15,14 @@
 class WeatherPage {
  public:
   void build(lv_obj_t* tile);
-  void buildDetail(lv_obj_t* tile);
+  void buildDetailOverlay(lv_obj_t* tile);
   // Cheap when nothing changed, so it can be called every second.
   void refresh(uint8_t tempUnit, bool clock24h, const char* ip);
+  // Drives the hero/detail icon animation phases; cheap no-op most calls.
+  void tickAnim(uint32_t nowMs) {
+    icon_.animate(nowMs);
+    if (detailBuilt_) dIcon_.animate(nowMs);
+  }
   void setOpenDetailCallback(void (*cb)(int day)) { openDetail_ = cb; }
   void showDetail(int day);
 

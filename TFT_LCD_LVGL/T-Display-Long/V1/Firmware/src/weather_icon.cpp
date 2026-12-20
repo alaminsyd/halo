@@ -85,10 +85,10 @@ void WxIcon::cloud(float cx, float cy, float k, int kind) {
   disc(X(72), Y(58), 26 * k, 26 * k, kind);
 }
 
-void WxIcon::sun(float cx, float cy, float r, float rayIn, float rayOut) {
+void WxIcon::sun(float cx, float cy, float r, float rayIn, float rayOut, float rot) {
   disc(cx, cy, r * 2, r * 2, kSun);
   for (int i = 0; i < 8; i++) {
-    float a = i * 0.7853982f;
+    float a = i * 0.7853982f + rot;
     float c = cosf(a), s = sinf(a);
     line(cx + c * rayIn, cy + s * rayIn, cx + c * rayOut, cy + s * rayOut, kRay);
   }
@@ -122,69 +122,82 @@ WxIcon::Group WxIcon::groupFor(int wmo, bool& heavy) {
   return Overcast;
 }
 
-void WxIcon::set(int wmo, bool day) {
-  if (box_ == nullptr || (wmo == code_ && (day ? 1 : 0) == day_)) return;
-  code_ = wmo;
-  day_ = day ? 1 : 0;
+void WxIcon::draw(int phase) {
   lv_obj_clean(box_);
   lineCount_ = 0;
   bool heavy = false;
-  Group g = groupFor(wmo, heavy);
-  int cl = day ? kCloud : kCloudNight;
-  int dark = day ? kCloudDark : kCloudNight;
+  Group g = groupFor(code_, heavy);
+  int cl = day_ ? kCloud : kCloudNight;
+  int dark = day_ ? kCloudDark : kCloudNight;
+  float dy = (float)(phase - 1) * 2.0f;   // precipitation fall offset
+  float dx = (float)(phase - 1) * 1.5f;   // cloud drift
 
   switch (g) {
     case Clear:
-      if (day) sun(50, 50, 19, 29, 43);
+      if (day_) sun(50, 50, 19, 29, 43, (float)phase * 0.13f);
       else moon(50, 50, 24, true);
       break;
     case Partly:
-      if (day) sun(36, 36, 14, 21, 30);
+      if (day_) sun(36, 36, 14, 21, 30, (float)phase * 0.13f);
       else moon(34, 34, 15, false);
-      cloud(58, 62, 0.82f, cl);
+      cloud(58 + dx, 62, 0.82f, cl);
       break;
     case Overcast:
-      cloud(38, 42, 0.72f, dark);
-      cloud(58, 60, 0.85f, cl);
+      cloud(38 + dx, 42, 0.72f, dark);
+      cloud(58 + dx, 60, 0.85f, cl);
       break;
     case Fog:
       cloud(50, 34, 0.85f, cl);
-      line(20, 62, 80, 62, kFog);
-      line(28, 75, 72, 75, kFog);
-      line(36, 88, 64, 88, kFog);
+      line(20 + dx, 62, 80 + dx, 62, kFog);
+      line(28 + dx, 75, 72 + dx, 75, kFog);
+      line(36 + dx, 88, 64 + dx, 88, kFog);
       break;
     case Drizzle:
       cloud(50, 38, 0.95f, dark);
-      disc(36, 72, 5, 5, kStar);
-      disc(52, 80, 5, 5, kStar);
-      disc(68, 72, 5, 5, kStar);
-      disc(44, 90, 5, 5, kStar);
+      disc(36, 72 + dy, 5, 5, kStar);
+      disc(52, 80 + dy, 5, 5, kStar);
+      disc(68, 72 + dy, 5, 5, kStar);
+      disc(44, 90 + dy, 5, 5, kStar);
       break;
     case Rain:
       cloud(50, 36, 0.95f, dark);
-      line(34, 68, 28, 82, kDrop);
-      line(50, 68, 44, 82, kDrop);
-      line(66, 68, 60, 82, kDrop);
+      line(34, 68 + dy, 28, 82 + dy, kDrop);
+      line(50, 68 + dy, 44, 82 + dy, kDrop);
+      line(66, 68 + dy, 60, 82 + dy, kDrop);
       if (heavy) {
-        line(42, 80, 36, 94, kDrop);
-        line(58, 80, 52, 94, kDrop);
+        line(42, 80 + dy, 36, 94 + dy, kDrop);
+        line(58, 80 + dy, 52, 94 + dy, kDrop);
       }
       break;
     case Snow:
       cloud(50, 36, 0.95f, cl);
-      disc(34, 72, 7, 7, kSnow);
-      disc(50, 82, 7, 7, kSnow);
-      disc(66, 72, 7, 7, kSnow);
-      disc(42, 92, 6, 6, kSnow);
-      disc(60, 94, 6, 6, kSnow);
+      disc(34, 72 + dy, 7, 7, kSnow);
+      disc(50, 82 + dy, 7, 7, kSnow);
+      disc(66, 72 + dy, 7, 7, kSnow);
+      disc(42, 92 + dy, 6, 6, kSnow);
+      disc(60, 94 + dy, 6, 6, kSnow);
       break;
     case Thunder: {
       cloud(50, 34, 0.95f, dark);
-      // Three connected segments form the bolt.
-      line(56, 56, 44, 76, kBolt);
-      line(44, 76, 55, 76, kBolt);
-      line(55, 76, 45, 96, kBolt);
+      line(56 + dx, 56, 44 + dx, 76, kBolt);
+      line(44 + dx, 76, 55 + dx, 76, kBolt);
+      line(55 + dx, 76, 45 + dx, 96, kBolt);
       break;
     }
   }
+}
+
+void WxIcon::set(int wmo, bool day) {
+  if (box_ == nullptr || (wmo == code_ && (day ? 1 : 0) == day_)) return;
+  code_ = wmo;
+  day_ = day ? 1 : 0;
+  draw(phase_);
+}
+
+void WxIcon::animate(uint32_t nowMs) {
+  if (box_ == nullptr || code_ < 0) return;
+  int phase = (int)((nowMs / 220) % 3);
+  if (phase == phase_) return;
+  phase_ = phase;
+  draw(phase_);
 }
