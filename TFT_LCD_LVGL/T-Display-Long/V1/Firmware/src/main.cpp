@@ -102,11 +102,14 @@ void loop() {
   status.mqttConfigured = network().mqttConfigured();
   status.bleOn = settings().bleEnabled;
   status.bleAdv = ble().advertising();
+  status.bleScan = ble().scanning();
+  status.bleFound = ble().discoveredCount();
   status.clock24h = settings().clock24h;
   status.tempUnit = settings().tempUnit;
   status.ip = network().ip();
   status.hostname = network().hostname();
   status.uptimeSec = millis() / 1000UL;
+  status.portalState = network().portalState();
   mark = micros();
   ui().loop(status);
   noteStage("ui", mark);

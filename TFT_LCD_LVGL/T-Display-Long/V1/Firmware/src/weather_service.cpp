@@ -4,15 +4,12 @@
 #include <ArduinoJson.h>
 #include <HTTPClient.h>
 #include <WiFi.h>
-#include <WiFiClientSecure.h>
 #include <math.h>
 #include <string.h>
 #include <time.h>
 
 #include "event_log.h"
-#include "pages_ca.h"
 #include "settings.h"
-#include "tls_lock.h"
 
 namespace {
 constexpr uint32_t kRefreshMs = 30UL * 60UL * 1000UL;  // Open-Meteo updates about every 15 min
@@ -22,8 +19,8 @@ constexpr uint32_t kBootGraceMs = 25000;               // let Wi-Fi, MQTT and th
 // more than one, so this caps the worst case at 1,440 requests (about 1,900 weighted) a day.
 constexpr uint32_t kMinGapMs = 60000;
 constexpr uint32_t kMaxBody = 6000;
-constexpr const char* kForecastUrl = "https://api.open-meteo.com/v1/forecast";
-constexpr const char* kGeocodeUrl = "https://geocoding-api.open-meteo.com/v1/search";
+constexpr const char* kForecastUrl = "http://api.open-meteo.com/v1/forecast";
+constexpr const char* kGeocodeUrl = "http://geocoding-api.open-meteo.com/v1/search";
 
 bool clockReady() { return time(nullptr) > 1704067200; }
 
@@ -43,17 +40,12 @@ void urlEncode(const char* in, char* out, size_t outSize) {
   out[n] = 0;
 }
 
-// GET a small JSON document over verified TLS. Returns the body or an empty
-// string. Holds the shared TLS lock for the whole request.
+// Plain HTTP for Open-Meteo only: the data is public, and WiFiClientSecure
+// handshakes fail with MBEDTLS_ERR_SSL_ALLOC_FAILED on this board even with
+// megabytes of heap free (BLE coexistence / internal-RAM caps). Everything
+// secret stays on TLS through the update-check path.
 bool httpGetJson(const String& url, String& body, int& status) {
-  TlsGuard tls(20000);
-  if (!tls.ok()) {
-    status = -100;
-    return false;
-  }
-  WiFiClientSecure client;
-  client.setCACert(kPagesCa);
-  client.setHandshakeTimeout(15000);
+  WiFiClient client;
   client.setTimeout(15);
   HTTPClient http;
   http.setTimeout(15000);
@@ -199,7 +191,9 @@ bool WeatherService::fetch(float lat, float lon) {
     return false;
   }
   JsonObjectConst cur = doc["current"];
-  if (cur.isNull() || !cur["temperature_2m"].is<float>()) {
+  // Numbers may arrive as int (e.g. temperature_2m: 21); is<float>() would
+  // reject those and drop otherwise-good responses.
+  if (cur.isNull() || cur["temperature_2m"].isNull()) {
     evlog("WEATHER no current data");
     return false;
   }

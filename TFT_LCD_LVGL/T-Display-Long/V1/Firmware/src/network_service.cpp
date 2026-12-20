@@ -1710,12 +1710,14 @@ void NetworkService::handleApi() {
   doc["ring_rgb"] = ringRgb;
   doc["ring_custom"] = ring().customColor();
   doc["weather_age_s"] = weather().ageMs() == UINT32_MAX ? -1 : (int)(weather().ageMs() / 1000UL);
+  doc["portal_state"] = (int)captive().state();
   String body;
   serializeJson(doc, body);
   server_.send(200, "application/json", body);
 }
 
 void NetworkService::loop() {
+  if (wifiConnected()) captive().poll();
   if (apOn_) dns_.processNextRequest();
   server_.handleClient();
   if (installRequested_ && !updating_) {
@@ -1785,6 +1787,24 @@ void NetworkService::loop() {
       if (now - lastDiscoveryMs_ > 600000) {
         publishDiscovery();
         lastDiscoveryMs_ = now;
+      }
+    }
+  }
+
+  // Gateway watchdog: when a network and MQTT broker are configured but the
+  // gateway has been unreachable continuously for 24 h, restart once. Shorter
+  // outages ride out on Wi-Fi retries and offline buffering instead of
+  // rebooting the unit every few minutes.
+  if (settings().wifiSsid[0] && mqttConfigured()) {
+    bool gatewayUp = wifiConnected() && mqtt_.connected();
+    if (gatewayUp) {
+      gatewayDownSince_ = 0;
+    } else {
+      if (gatewayDownSince_ == 0) gatewayDownSince_ = millis();
+      else if (millis() - gatewayDownSince_ >= 24UL * 3600UL * 1000UL) {
+        evlog("GATEWAY unreachable 24h, restarting");
+        reboot_ = true;
+        gatewayDownSince_ = 0;
       }
     }
   }

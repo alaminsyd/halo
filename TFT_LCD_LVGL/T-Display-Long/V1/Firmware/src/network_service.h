@@ -7,6 +7,8 @@
 #include <WebServer.h>
 #include <WiFi.h>
 
+#include "captive_portal.h"
+
 class NetworkService {
  public:
   void begin();
@@ -24,6 +26,8 @@ class NetworkService {
   bool takeReboot();
   void publishTelemetry();
   void forgetWifi();
+  // Captive-portal login status: 0 idle, 1 online, 2 login ok, 3 failed.
+  int portalState() const { return (int)captive().state(); }
 
  private:
   void startAp();
@@ -80,6 +84,7 @@ class NetworkService {
   uint32_t lastDiscoveryMs_ = 0;
   uint32_t wifiDownSince_ = 0;
   uint32_t wifiRetryMs_ = 0;
+  uint32_t gatewayDownSince_ = 0;
   uint32_t lastUpdateCheckMs_ = 0;
   uint32_t updateReadyMs_ = 0;
   char latestVersion_[24] = {};

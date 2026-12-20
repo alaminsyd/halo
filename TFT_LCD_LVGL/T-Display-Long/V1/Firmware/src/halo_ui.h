@@ -14,6 +14,9 @@ struct UiStatus {
   bool mqttConfigured;
   bool bleOn;
   bool bleAdv;
+  bool bleScan;
+  int bleFound;
+  int portalState;  // 0 idle, 1 online, 2 login ok, 3 login failed
   bool clock24h;
   uint8_t tempUnit;
   const char* ip;
@@ -34,6 +37,7 @@ class HaloUi {
   void buildAir(lv_obj_t* tile);
   void buildGases(lv_obj_t* tile);
   void buildDevice(lv_obj_t* tile);
+  void buildSettings(lv_obj_t* tile);
   void refresh(const UiStatus& status);
   void refreshClock(const UiStatus& status);
   void updateDots();
@@ -46,17 +50,27 @@ class HaloUi {
   void watchTap(lv_obj_t* obj, int id);
   void setUnit(uint8_t unit);
   void updateUnitButtons();
+  void toggleRing();
+  void applyBrightness(int pct, bool persist);
+  void savePortalCreds();
   static void onUnitTap(lv_event_t* e);
+  static void onRingTap(lv_event_t* e);
+  static void onBrightChange(lv_event_t* e);
+  static void onBrightRelease(lv_event_t* e);
+  static void onTaFocus(lv_event_t* e);
+  static void onKbReady(lv_event_t* e);
+  static void onSavePortalTap(lv_event_t* e);
   static void onTileTap(lv_event_t* e);
   static void onBiasStep(lv_event_t* e);
   static void onBiasClose(lv_event_t* e);
 
   lv_obj_t* tv_ = nullptr;
   // Page order, left to right. Air stays the home page.
-  static constexpr int kPages = 4;
+  static constexpr int kPages = 5;
   static constexpr int kWeatherPage = 0;
   static constexpr int kAirPage = 1;
   static constexpr int kGasPage = 2;
+  static constexpr int kSettingsPage = 4;
   lv_obj_t* tiles_[kPages] = {};
   lv_obj_t* dots_[kPages] = {};
   WeatherPage weatherPage_;
@@ -95,6 +109,14 @@ class HaloUi {
   lv_obj_t* gasPip_[7] = {};
   lv_obj_t* devBody_ = nullptr;
   lv_obj_t* unitBtn_[2] = {};  // [0] = F, [1] = C
+  lv_obj_t* ringBtn_ = nullptr;
+  lv_obj_t* ringBtnLabel_ = nullptr;
+  lv_obj_t* brightSlider_ = nullptr;
+  lv_obj_t* brightPct_ = nullptr;
+  lv_obj_t* portalUserTa_ = nullptr;
+  lv_obj_t* portalPassTa_ = nullptr;
+  lv_obj_t* portalStatus_ = nullptr;
+  lv_obj_t* kb_ = nullptr;
   lv_obj_t* biasShade_ = nullptr;
   lv_obj_t* biasTitle_ = nullptr;
   lv_obj_t* biasValue_ = nullptr;

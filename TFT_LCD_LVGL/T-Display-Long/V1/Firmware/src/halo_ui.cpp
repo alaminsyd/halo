@@ -8,10 +8,12 @@
 #include <time.h>
 
 #include "aqi.h"
+#include "backlight.h"
 #include "event_log.h"
 #include "board_pins.h"
 #include "halo_version.h"
 #include "network_service.h"
+#include "ring_light.h"
 #include "sensor_hub.h"
 #include "settings.h"
 #include "touch_in.h"
@@ -227,7 +229,8 @@ void HaloUi::begin() {
   buildWeather(tiles_[kWeatherPage]);
   buildAir(tiles_[kAirPage]);
   buildGases(tiles_[kGasPage]);
-  buildDevice(tiles_[kPages - 1]);
+  buildDevice(tiles_[kPages - 2]);
+  buildSettings(tiles_[kSettingsPage]);
   lv_obj_set_tile_id(tv_, kAirPage, 0, LV_ANIM_OFF);
 
   lv_obj_t* dock = lv_obj_create(lv_layer_top());
@@ -473,6 +476,184 @@ void HaloUi::buildDevice(lv_obj_t* tile) {
   lv_obj_set_width(lv_obj_get_child(body, -1), lv_pct(100));
 }
 
+void HaloUi::buildSettings(lv_obj_t* tile) {
+  text(tile, "SETTINGS", &lv_font_montserrat_14, kMuted);
+
+  // Ring light power, toggled locally (same runtime effect as the portal/MQTT
+  // switch; showAir re-enables it automatically when air data arrives).
+  lv_obj_t* ringRow = lv_obj_create(tile);
+  lv_obj_set_width(ringRow, lv_pct(100));
+  lv_obj_set_height(ringRow, 36);
+  lv_obj_set_style_bg_opa(ringRow, LV_OPA_TRANSP, 0);
+  lv_obj_set_style_border_width(ringRow, 0, 0);
+  lv_obj_set_style_pad_all(ringRow, 0, 0);
+  lv_obj_set_flex_flow(ringRow, LV_FLEX_FLOW_ROW);
+  lv_obj_set_flex_align(ringRow, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_clear_flag(ringRow, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+  text(ringRow, "RING LIGHT", &lv_font_montserrat_14, kText);
+  ringBtn_ = lv_obj_create(ringRow);
+  lv_obj_set_size(ringBtn_, 96, 32);
+  lv_obj_set_style_radius(ringBtn_, 16, 0);
+  lv_obj_set_style_border_width(ringBtn_, 0, 0);
+  lv_obj_set_style_pad_all(ringBtn_, 0, 0);
+  lv_obj_set_style_shadow_width(ringBtn_, 0, 0);
+  lv_obj_clear_flag(ringBtn_, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_add_flag(ringBtn_, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_add_event_cb(ringBtn_, HaloUi::onRingTap, LV_EVENT_CLICKED, nullptr);
+  ringBtnLabel_ = text(ringBtn_, "ON", &lv_font_montserrat_14, kText);
+  lv_obj_center(ringBtnLabel_);
+  lv_obj_clear_flag(ringBtnLabel_, LV_OBJ_FLAG_CLICKABLE);
+
+  // Screen brightness.
+  lv_obj_t* brightRow = lv_obj_create(tile);
+  lv_obj_set_width(brightRow, lv_pct(100));
+  lv_obj_set_height(brightRow, 36);
+  lv_obj_set_style_bg_opa(brightRow, LV_OPA_TRANSP, 0);
+  lv_obj_set_style_border_width(brightRow, 0, 0);
+  lv_obj_set_style_pad_all(brightRow, 0, 0);
+  lv_obj_set_flex_flow(brightRow, LV_FLEX_FLOW_ROW);
+  lv_obj_set_flex_align(brightRow, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_set_style_pad_column(brightRow, 12, 0);
+  lv_obj_clear_flag(brightRow, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+  text(brightRow, "SCREEN", &lv_font_montserrat_14, kText);
+  brightSlider_ = lv_slider_create(brightRow);
+  lv_obj_set_size(brightSlider_, 380, 20);
+  lv_slider_set_range(brightSlider_, 20, 100);
+  lv_obj_add_event_cb(brightSlider_, HaloUi::onBrightChange, LV_EVENT_VALUE_CHANGED, nullptr);
+  lv_obj_add_event_cb(brightSlider_, HaloUi::onBrightRelease, LV_EVENT_RELEASED, nullptr);
+  brightPct_ = text(brightRow, "--%", &lv_font_montserrat_14, kMuted);
+  lv_obj_set_width(brightPct_, 52);
+
+  // Captive-portal (hotel Wi-Fi) credentials, typed with the on-screen keyboard.
+  lv_obj_t* hotel = card(tile, 64);
+  lv_obj_set_flex_flow(hotel, LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_style_pad_row(hotel, 4, 0);
+  lv_obj_t* head = lv_obj_create(hotel);
+  lv_obj_set_width(head, lv_pct(100));
+  lv_obj_set_height(head, 22);
+  lv_obj_set_style_bg_opa(head, LV_OPA_TRANSP, 0);
+  lv_obj_set_style_border_width(head, 0, 0);
+  lv_obj_set_style_pad_all(head, 0, 0);
+  lv_obj_set_flex_flow(head, LV_FLEX_FLOW_ROW);
+  lv_obj_set_flex_align(head, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_clear_flag(head, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+  text(head, "HOTEL WI-FI LOGIN", &lv_font_montserrat_12, kMuted);
+  portalStatus_ = text(head, "", &lv_font_montserrat_12, kGood);
+  lv_obj_t* row = lv_obj_create(hotel);
+  lv_obj_set_width(row, lv_pct(100));
+  lv_obj_set_height(row, 32);
+  lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, 0);
+  lv_obj_set_style_border_width(row, 0, 0);
+  lv_obj_set_style_pad_all(row, 0, 0);
+  lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+  lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_set_style_pad_column(row, 8, 0);
+  lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+  auto makeTa = [&](const char* placeholder, bool password) -> lv_obj_t* {
+    lv_obj_t* ta = lv_textarea_create(row);
+    lv_obj_set_height(ta, 30);
+    lv_obj_set_flex_grow(ta, 1);
+    lv_textarea_set_placeholder_text(ta, placeholder);
+    lv_textarea_set_max_length(ta, 32);
+    lv_textarea_set_one_line(ta, true);
+    lv_textarea_set_password_mode(ta, password);
+    lv_obj_set_style_text_font(ta, &lv_font_montserrat_14, 0);
+    lv_obj_add_event_cb(ta, HaloUi::onTaFocus, LV_EVENT_FOCUSED, nullptr);
+    return ta;
+  };
+  portalUserTa_ = makeTa("username", false);
+  lv_textarea_set_text(portalUserTa_, settings().portalUser);
+  portalPassTa_ = makeTa("password", true);
+  lv_textarea_set_text(portalPassTa_, settings().portalPass);
+  lv_obj_t* saveBtn = lv_obj_create(row);
+  lv_obj_set_size(saveBtn, 74, 30);
+  lv_obj_set_style_radius(saveBtn, 15, 0);
+  lv_obj_set_style_border_width(saveBtn, 0, 0);
+  lv_obj_set_style_pad_all(saveBtn, 0, 0);
+  lv_obj_set_style_shadow_width(saveBtn, 0, 0);
+  lv_obj_set_style_bg_color(saveBtn, hex(kGood), LV_PART_MAIN);
+  lv_obj_set_style_bg_opa(saveBtn, LV_OPA_COVER, LV_PART_MAIN);
+  lv_obj_clear_flag(saveBtn, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_add_flag(saveBtn, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_add_event_cb(saveBtn, HaloUi::onSavePortalTap, LV_EVENT_CLICKED, nullptr);
+  lv_obj_t* saveMark = text(saveBtn, "SAVE", &lv_font_montserrat_14, 0x04140C);
+  lv_obj_center(saveMark);
+  lv_obj_clear_flag(saveMark, LV_OBJ_FLAG_CLICKABLE);
+}
+
+void HaloUi::toggleRing() {
+  ring().setPower(!ring().power());
+  evlog("RING %s from device page", ring().power() ? "on" : "off");
+}
+
+void HaloUi::applyBrightness(int pct, bool persist) {
+  if (pct < 20) pct = 20;
+  if (pct > 100) pct = 100;
+  uint8_t level = (uint8_t)((pct * 255) / 100);
+  backlight().setLevel(level);
+  if (brightPct_ != nullptr) {
+    char buf[8];
+    snprintf(buf, sizeof(buf), "%d%%", pct);
+    lv_label_set_text(brightPct_, buf);
+  }
+  if (persist) {
+    Settings& cfg = settings();
+    cfg.backlight = level;
+    cfg.save();
+    evlog("BRIGHTNESS %d%% saved", pct);
+  }
+}
+
+void HaloUi::savePortalCreds() {
+  Settings& cfg = settings();
+  const char* u = portalUserTa_ != nullptr ? lv_textarea_get_text(portalUserTa_) : "";
+  const char* p = portalPassTa_ != nullptr ? lv_textarea_get_text(portalPassTa_) : "";
+  strncpy(cfg.portalUser, u, sizeof(cfg.portalUser) - 1);
+  cfg.portalUser[sizeof(cfg.portalUser) - 1] = 0;
+  strncpy(cfg.portalPass, p, sizeof(cfg.portalPass) - 1);
+  cfg.portalPass[sizeof(cfg.portalPass) - 1] = 0;
+  cfg.save();
+  evlog("PORTAL creds saved user=%s", cfg.portalUser[0] ? cfg.portalUser : "(empty)");
+}
+
+void HaloUi::onRingTap(lv_event_t* e) {
+  if (touchDragged()) return;
+  ui().toggleRing();
+}
+
+void HaloUi::onBrightChange(lv_event_t* e) {
+  lv_obj_t* slider = lv_event_get_target(e);
+  ui().applyBrightness((int)lv_slider_get_value(slider), false);
+}
+
+void HaloUi::onBrightRelease(lv_event_t* e) {
+  lv_obj_t* slider = lv_event_get_target(e);
+  ui().applyBrightness((int)lv_slider_get_value(slider), true);
+}
+
+void HaloUi::onTaFocus(lv_event_t* e) {
+  lv_obj_t* ta = lv_event_get_target(e);
+  if (ui().kb_ == nullptr) {
+    ui().kb_ = lv_keyboard_create(lv_layer_top());
+    lv_obj_set_size(ui().kb_, HALO_LCD_W, 112);
+    lv_obj_align(ui().kb_, LV_ALIGN_BOTTOM_MID, 0, 0);
+    lv_obj_add_event_cb(ui().kb_, HaloUi::onKbReady, LV_EVENT_READY, nullptr);
+    lv_obj_add_flag(ui().kb_, LV_OBJ_FLAG_HIDDEN);
+  }
+  lv_keyboard_set_textarea(ui().kb_, ta);
+  lv_obj_clear_flag(ui().kb_, LV_OBJ_FLAG_HIDDEN);
+}
+
+void HaloUi::onKbReady(lv_event_t* e) {
+  if (ui().kb_ != nullptr) lv_obj_add_flag(ui().kb_, LV_OBJ_FLAG_HIDDEN);
+}
+
+void HaloUi::onSavePortalTap(lv_event_t* e) {
+  if (touchDragged()) return;
+  if (ui().kb_ != nullptr) lv_obj_add_flag(ui().kb_, LV_OBJ_FLAG_HIDDEN);
+  ui().savePortalCreds();
+}
+
 void HaloUi::refreshClock(const UiStatus& status) {
   char buf[16];
   time_t now = time(nullptr);
@@ -612,15 +793,41 @@ void HaloUi::refresh(const UiStatus& status) {
 
   lv_label_set_text_fmt(devBody_,
                         "Name  %s\nFirmware  " HALO_FW_VERSION
-                        "\nWi-Fi  %s\nIP  %s\nMQTT  %s\nBLE  %s\nUptime  %s\n\n"
+                        "\nWi-Fi  %s\nIP  %s\nMQTT  %s\nBLE  %s\nBLE proxy  %s (%d found)\nUptime  %s\n\n"
                         "SCD40  %s\n%s  %s\nBME280  %s\nMiCS-4514  %s",
                         status.hostname ? status.hostname : "--", status.wifi ? "connected" : "offline",
                         status.ip ? status.ip : "--",
                         status.mqtt ? "connected" : (status.mqttConfigured ? "waiting" : "not set"),
-                        status.bleOn ? (status.bleAdv ? "advertising" : "on") : "off", uptime,
+                        status.bleOn ? (status.bleAdv ? "advertising" : "on") : "off",
+                        status.bleScan ? "scanning" : "off", status.bleFound, uptime,
                         r.scdPresent ? "ok" : "missing", r.senName[0] ? r.senName : "SEN55",
                         r.senPresent ? "ok" : "missing",
                         r.bmePresent ? "ok" : "missing", mics);
+  if (ringBtnLabel_ != nullptr) {
+    bool on = ring().power();
+    lv_label_set_text(ringBtnLabel_, on ? "ON" : "OFF");
+    lv_obj_set_style_bg_color(ringBtn_, hex(on ? kGood : 0x2C3544), 0);
+    lv_obj_set_style_bg_opa(ringBtn_, LV_OPA_COVER, 0);
+    lv_obj_set_style_text_color(ringBtnLabel_, hex(on ? 0x04140C : kText), 0);
+  }
+  if (brightSlider_ != nullptr && !lv_obj_has_state(brightSlider_, LV_STATE_PRESSED)) {
+    int pct = (int)(((uint32_t)backlight().level() * 100) / 255);
+    lv_slider_set_value(brightSlider_, pct, LV_ANIM_OFF);
+    if (brightPct_ != nullptr) {
+      char buf[8];
+      snprintf(buf, sizeof(buf), "%d%%", pct);
+      lv_label_set_text(brightPct_, buf);
+    }
+  }
+  if (portalStatus_ != nullptr) {
+    const char* msg = "";
+    uint32_t col = kMuted;
+    if (status.portalState == 1) { msg = "online"; col = kGood; }
+    else if (status.portalState == 2) { msg = "login ok"; col = kGood; }
+    else if (status.portalState == 3) { msg = "login failed"; col = kBad; }
+    lv_label_set_text(portalStatus_, msg);
+    lv_obj_set_style_text_color(portalStatus_, hex(col), 0);
+  }
   if (biasEdit_ >= 0) showBiasValue();
 }
 

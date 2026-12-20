@@ -251,6 +251,8 @@ BleHub& ble() {
   return g_ble;
 }
 
+int BleHub::discoveredCount() const { return g_slotCount; }
+
 void BleHub::startStack() {
   char name[20];
   haloBleName(name);

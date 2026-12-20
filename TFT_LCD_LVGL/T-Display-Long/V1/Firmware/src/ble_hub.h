@@ -19,6 +19,9 @@ class BleHub {
   void poll();
   void apply();  // reconcile the running adapter with the setting
   bool advertising() const { return advOn_; }
+  bool scanning() const { return scanOn_; }
+  // Distinct MACs seen by the proxy scan and retained in the snapshot slots.
+  int discoveredCount() const;
 
  private:
   void startStack();

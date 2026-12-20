@@ -38,6 +38,8 @@ struct Settings {
   uint16_t nightEndMin;
   bool bleEnabled;  // BLE peripheral + advertisement for ESPHome proxies
   char bleProxyMacs[48];  // comma-separated MACs the BLE proxy GATT-polls
+  char portalUser[33];    // captive-portal login (hotel Wi-Fi), empty = skip
+  char portalPass[33];
 
   void defaults();
   void load();

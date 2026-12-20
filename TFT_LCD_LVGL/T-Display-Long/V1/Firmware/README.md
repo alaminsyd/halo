@@ -159,6 +159,12 @@ The remaining characteristics follow the same pattern. One BLE connection slot o
 
 With the same firmware HALO also *proxies*: it scans continuously and publishes every advertisement snapshot to `halo/<id>/ble` (retained JSON: `devs[] = {m, n, r, raw}`), and GATT-polls the MACs in **BLE Proxy Targets** (portal field / `text/ble_targets`, NVS `bmac`, default `A4:C1:38:B0:EB:10` = the kitchen Inkbird) every 90 s, publishing `{m, slug, r, chars{ff01, 2a19}}` to `halo/<id>/ble/<mac-slug>`. The HA custom integration **halo_ble_proxy** (`custom_components/halo_ble_proxy`, config flow asks for the HALO device id) injects the snapshots into HA's Bluetooth manager as scanner source `halo_ble_<id>` — bermuda and the parsers then see HALO's radio — and turns the forwarded characteristics into sensors (`ff01` = LE signed °F/100, `2a19` = battery %). The GATT poll blocks the loop for its duration (library-internal connect + reads), so the cadence stays at 90 s.
 
+### Settings page, gateway watchdog, captive-portal login
+
+The fifth touchscreen page (swipe past Device) controls the ring light on/off, screen brightness, and hotel Wi-Fi login credentials (typed with the on-screen keyboard, stored as `puser`/`ppass`). When Wi-Fi joins a network with a captive portal, the firmware probes `captive.apple.com`; if a portal intercepts, it parses the login form and submits the saved credentials, verifying with a second probe.
+
+If a configured network and MQTT broker are unreachable continuously for **24 hours**, the unit restarts once; shorter outages ride out on retries and offline buffering. Weather and geocoding use plain HTTP against Open-Meteo (public data): WiFiClientSecure handshakes fail with `MBEDTLS_ERR_SSL_ALLOC_FAILED` on this board, so TLS is kept for the firmware-update path only.
+
 ## Pins
 
 | Function | GPIO |
