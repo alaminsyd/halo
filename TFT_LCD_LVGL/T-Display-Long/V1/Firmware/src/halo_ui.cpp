@@ -375,6 +375,8 @@ void HaloUi::buildNewsOverlay() {
     int dir = lv_indev_get_gesture_dir(lv_event_get_indev(e));
     if (dir == LV_DIR_LEFT || dir == LV_DIR_RIGHT) ui().hideNews();
   }, LV_EVENT_GESTURE, nullptr);
+  lv_obj_add_event_cb(newsOverlay_, [](lv_event_t*) { ui().hideNews(); },
+                      LV_EVENT_CLICKED, nullptr);
 }
 
 void HaloUi::hideNews() {
@@ -438,6 +440,11 @@ void HaloUi::buildDetailOverlay() {
     evlog("DETAIL gesture dir=%d", (int)dir);
     if (dir == LV_DIR_LEFT || dir == LV_DIR_RIGHT) ui().hideWeatherDetail();
   }, LV_EVENT_GESTURE, nullptr);
+  // Safety net independent of swipe detection: a plain tap anywhere on
+  // the overlay closes it (child clicks fire first, so WRITTEN REPORT
+  // still opens its overlay before this runs).
+  lv_obj_add_event_cb(detailOverlay_, [](lv_event_t*) { ui().hideWeatherDetail(); },
+                      LV_EVENT_CLICKED, nullptr);
 }
 
 void HaloUi::hideWeatherDetail() {
@@ -476,6 +483,8 @@ void HaloUi::buildReportOverlay() {
     int dir = lv_indev_get_gesture_dir(lv_event_get_indev(e));
     if (dir == LV_DIR_LEFT || dir == LV_DIR_RIGHT) ui().hideReport();
   }, LV_EVENT_GESTURE, nullptr);
+  lv_obj_add_event_cb(reportOverlay_, [](lv_event_t*) { ui().hideReport(); },
+                      LV_EVENT_CLICKED, nullptr);
 }
 
 void HaloUi::hideReport() {
