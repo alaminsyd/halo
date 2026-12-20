@@ -354,6 +354,8 @@ bool NetworkService::takeReboot() {
 void NetworkService::forgetWifi() {
   settings().wifiSsid[0] = 0;
   settings().wifiPass[0] = 0;
+  settings().wifiSsid2[0] = 0;
+  settings().wifiPass2[0] = 0;
   settings().save();
   reboot_ = true;
 }
@@ -1990,8 +1992,8 @@ void NetworkService::loop() {
       wifiNoMqttSince_ = 0;
     } else if (!wifiLocked_ && settings().wifiSsid2[0] && settings().wifiSsid[0] && wifiSlot_ == 0) {
       if (wifiNoMqttSince_ == 0) wifiNoMqttSince_ = millis();
-      else if (millis() - wifiNoMqttSince_ > 300000UL) {
-        evlog("WIFI no broker 300s on preferred, falling back");
+      else if (millis() - wifiNoMqttSince_ > 60000UL) {
+        evlog("WIFI no broker 60s on preferred, falling back");
         wifiLocked_ = true;
         wifiNoMqttSince_ = 0;
         wifiBeginSlot(1);

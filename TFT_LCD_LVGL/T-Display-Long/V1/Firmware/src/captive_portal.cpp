@@ -244,7 +244,8 @@ void CaptivePortal::poll() {
     if (fetched.length() > 0) { page = fetched; base = location; }
   }
   if (page.length() > kMaxBody) page = page.substring(0, kMaxBody);
-  if (now - lastAttemptMs_ < kAttemptMs) return;
+  // First detected portal is submitted at once; retries are rate-limited.
+  if (lastAttemptMs_ != 0 && now - lastAttemptMs_ < kAttemptMs) return;
   if (submitForm(page, base)) {
     verifying_ = true;
     verifyAtMs_ = now + 1500;

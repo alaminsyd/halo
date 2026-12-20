@@ -1247,6 +1247,10 @@ void HaloUi::onSaveWifiTap(lv_event_t* e) {
   }
   strncpy(cfg.wifiPass, pass, sizeof(cfg.wifiPass) - 1);
   cfg.wifiPass[sizeof(cfg.wifiPass) - 1] = 0;
+  // Saving from the screen also drops the preferred (hotel) network, so the
+  // unit always boots into the network the user just typed.
+  cfg.wifiSsid2[0] = 0;
+  cfg.wifiPass2[0] = 0;
   cfg.save();
   evlog("SETTING wifi saved (%s), rebooting", cfg.wifiSsid);
   network().requestReboot();
