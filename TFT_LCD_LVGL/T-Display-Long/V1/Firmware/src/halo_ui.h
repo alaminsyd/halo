@@ -57,7 +57,7 @@ class HaloUi {
   void watchTap(lv_obj_t* obj, int id);
   void setUnit(uint8_t unit);
   void updateUnitButtons();
-  enum ToggleId : uint8_t { TglNight = 0, TglRotation, TglClock, TglAsc, TglBle, TglBlink };
+  enum ToggleId : uint8_t { TglNight = 0, TglRotation, TglClock, TglAsc, TglBle, TglBlink, TglHistory };
   void toggleSetting(ToggleId id);
   void updateToggles();
   void stepCycle(int dir);
@@ -79,6 +79,7 @@ class HaloUi {
   static void onCycleStep(lv_event_t* e);
   static void onEffectStep(lv_event_t* e);
   static void onUnitStep(lv_event_t* e);
+  static void onHistStep(lv_event_t* e);
   static void onWeatherRefreshTap(lv_event_t* e);
   static void onRebootHold(lv_event_t* e);
   static void onTileTap(lv_event_t* e);
@@ -145,12 +146,15 @@ class HaloUi {
   lv_obj_t* ringBrightPct_ = nullptr;
   lv_obj_t* ringEffectVal_ = nullptr;
   lv_obj_t* unitVal_ = nullptr;
+  lv_obj_t* histIntVal_ = nullptr;
+  lv_obj_t* connSsid_ = nullptr;
+  lv_obj_t* connIp_ = nullptr;
   lv_obj_t* portalUserTa_ = nullptr;
   lv_obj_t* portalPassTa_ = nullptr;
   lv_obj_t* portalStatus_ = nullptr;
   lv_obj_t* kb_ = nullptr;
-  lv_obj_t* tglBtn_[6] = {};
-  lv_obj_t* tglLabel_[6] = {};
+  lv_obj_t* tglBtn_[7] = {};
+  lv_obj_t* tglLabel_[7] = {};
   lv_obj_t* locTa_ = nullptr;
   lv_obj_t* locStatus_ = nullptr;
   lv_obj_t* cycleVal_ = nullptr;

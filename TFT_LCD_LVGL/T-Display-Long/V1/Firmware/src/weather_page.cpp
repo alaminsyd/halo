@@ -470,6 +470,7 @@ void WeatherPage::buildDetailOverlay(lv_obj_t* tile) {
       lv_obj_set_flex_align(cell, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
       lv_obj_set_style_pad_row(cell, 1, 0);
       Cell& cl = cells_[idx];
+      cl.box = cell;
       cl.time = label(cell, "--", &lv_font_montserrat_12, kMuted);
       cl.temp = label(cell, "--", &lv_font_montserrat_18, kText);
       cl.rain = label(cell, "", &lv_font_montserrat_12, kRainBlue);
@@ -491,6 +492,7 @@ void WeatherPage::showDetail(int day) {
     lv_label_set_text(dMeta_, "");
     lv_label_set_text(dSun_, "");
     for (auto& cl : cells_) {
+      lv_obj_clear_flag(cl.box, LV_OBJ_FLAG_HIDDEN);
       lv_label_set_text(cl.time, "--");
       lv_label_set_text(cl.temp, "--");
       lv_label_set_text(cl.rain, "");
@@ -532,15 +534,19 @@ void WeatherPage::showDetailFor(const WxData& d, uint8_t unit, bool clock24h, in
     if (((int64_t)d.hour[i].epoch + d.utcOffset) / 86400 == wantDay) { base = i; break; }
   }
   if (base < 0) base = day * 24;
+  if (day == 0 && d.nowEpoch > 0) {
+    // Today shows only the rest of the day: from the current hour onward.
+    uint32_t curHour = d.nowEpoch - (d.nowEpoch % 3600);
+    while (base + 1 < d.hoursCount && d.hour[base].epoch < curHour) base++;
+  }
   for (int j = 0; j < 24; j++) {
     Cell& cl = cells_[j];
     int hi = base + j;
     if (hi < 0 || hi >= d.hoursCount) {
-      lv_label_set_text(cl.time, "--");
-      lv_label_set_text(cl.temp, "--");
-      lv_label_set_text(cl.rain, "");
+      lv_obj_add_flag(cl.box, LV_OBJ_FLAG_HIDDEN);
       continue;
     }
+    lv_obj_clear_flag(cl.box, LV_OBJ_FLAG_HIDDEN);
     const WxHour& h = d.hour[hi];
     char tb[8];
     int mins = (int)(((uint64_t)h.epoch + (uint64_t)d.utcOffset) % 86400UL / 60UL);

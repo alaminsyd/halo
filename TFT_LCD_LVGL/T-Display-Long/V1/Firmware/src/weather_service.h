@@ -42,6 +42,7 @@ struct WxData {
   int32_t utcOffset = 0;
   uint32_t sunrise = 0;
   uint32_t sunset = 0;
+  uint32_t nowEpoch = 0;  // device time at fetch (NTP); 0 until the clock syncs
   char zone[40] = "";
   int days = 0;
   WxDay day[kWxDays] = {};

@@ -718,6 +718,11 @@ void HaloUi::buildSettings(lv_obj_t* tile) {
 
   lv_obj_t* screenBlock = settingBlock(tile, "SCREEN BRIGHTNESS");
   sliderRow(screenBlock, &brightSlider_, &brightPct_, HaloUi::onBrightChange, HaloUi::onBrightRelease);
+
+  lv_obj_t* blinkBlock = settingBlock(tile, "STARTUP BLINK");
+  lv_obj_t* blinkBtn = pillBtn(blinkBlock, "OFF", HaloUi::onToggleTap, TglBlink);
+  tglBtn_[TglBlink] = blinkBtn;
+  tglLabel_[TglBlink] = lv_obj_get_child(blinkBtn, 0);
 }
 
 void HaloUi::buildSettings2(lv_obj_t* tile) {
@@ -737,11 +742,14 @@ void HaloUi::buildSettings2(lv_obj_t* tile) {
 
   lv_obj_t* intervalBlock = settingBlock(tile, "PAGE INTERVAL");
   stepperRow(intervalBlock, &cycleVal_, HaloUi::onCycleStep, 64);
+
+  lv_obj_t* unitBlock = settingBlock(tile, "TEMPERATURE UNIT");
+  stepperRow(unitBlock, &unitVal_, HaloUi::onUnitStep, 64);
 }
 
 void HaloUi::buildSettings3(lv_obj_t* tile) {
   buildMenu(tile, kSettings3Page);
-  pageTitle(tile, "DEVICE BEHAVIOUR");
+  pageTitle(tile, "SENSORS AND DATA");
   lv_obj_set_flex_align(tile, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 
   auto makeToggle = [&](int id, const char* heading) {
@@ -751,11 +759,11 @@ void HaloUi::buildSettings3(lv_obj_t* tile) {
     tglLabel_[id] = lv_obj_get_child(btn, 0);
   };
   makeToggle(TglAsc, "CO2 CALIBRATION");
+  makeToggle(TglHistory, "AQI HISTORY");
   makeToggle(TglBle, "BLE BROADCAST");
-  makeToggle(TglBlink, "STARTUP BLINK");
 
-  lv_obj_t* unitBlock = settingBlock(tile, "TEMPERATURE UNIT");
-  stepperRow(unitBlock, &unitVal_, HaloUi::onUnitStep, 64);
+  lv_obj_t* histBlock = settingBlock(tile, "HISTORY INTERVAL");
+  stepperRow(histBlock, &histIntVal_, HaloUi::onHistStep, 64);
 }
 
 void HaloUi::buildSettings4(lv_obj_t* tile) {
@@ -832,6 +840,13 @@ void HaloUi::buildSettings4(lv_obj_t* tile) {
   lv_textarea_set_text(portalPassTa_, settings().portalPass);
   greenPill(hotel, "SAVE", HaloUi::onSavePortalTap, LV_EVENT_CLICKED);
 
+  // Read-only connection summary, kept current by refresh().
+  lv_obj_t* connBlock = settingBlock(tile, "CONNECTION");
+  connSsid_ = text(connBlock, "--", &lv_font_montserrat_14, kText);
+  lv_obj_set_width(connSsid_, lv_pct(100));
+  connIp_ = text(connBlock, "--", &lv_font_montserrat_14, kMuted);
+  lv_obj_set_width(connIp_, lv_pct(100));
+
   // Refresh and reboot each on their own line.
   lv_obj_t* actions = settingBlock(tile, "ACTIONS");
   greyPill(actions, "REFRESH WEATHER", HaloUi::onWeatherRefreshTap, LV_EVENT_CLICKED);
@@ -852,6 +867,7 @@ void HaloUi::toggleSetting(ToggleId id) {
     case TglAsc: cfg.co2Asc = !cfg.co2Asc; on = cfg.co2Asc; sensors().requestAsc(cfg.co2Asc); break;
     case TglBle: cfg.bleEnabled = !cfg.bleEnabled; on = cfg.bleEnabled; ble().apply(); break;
     case TglBlink: cfg.startupBlink = !cfg.startupBlink; on = cfg.startupBlink; break;
+    case TglHistory: cfg.historyEnabled = !cfg.historyEnabled; on = cfg.historyEnabled; break;
     default: return;
   }
   cfg.save();
@@ -862,9 +878,9 @@ void HaloUi::toggleSetting(ToggleId id) {
 
 void HaloUi::updateToggles() {
   const Settings& cfg = settings();
-  const bool states[6] = {cfg.nightMode, cfg.pageRotation, cfg.clock24h,
-                          cfg.co2Asc,     cfg.bleEnabled, cfg.startupBlink};
-  for (int i = 0; i < 6; i++) {
+  const bool states[7] = {cfg.nightMode, cfg.pageRotation, cfg.clock24h,
+                          cfg.co2Asc,     cfg.bleEnabled, cfg.startupBlink, cfg.historyEnabled};
+  for (int i = 0; i < 7; i++) {
     if (tglBtn_[i] == nullptr) continue;
     bool on = states[i];
     lv_label_set_text(tglLabel_[i], on ? "ON" : "OFF");
@@ -879,6 +895,11 @@ void HaloUi::updateToggles() {
   }
   if (ringEffectVal_ != nullptr) lv_label_set_text(ringEffectVal_, ring().effectName());
   if (unitVal_ != nullptr) lv_label_set_text(unitVal_, cfg.tempUnitName());
+  if (histIntVal_ != nullptr) {
+    char buf[16];
+    snprintf(buf, sizeof(buf), "%us", cfg.historyIntervalS);
+    lv_label_set_text(histIntVal_, buf);
+  }
 }
 
 void HaloUi::stepCycle(int dir) {
@@ -954,6 +975,19 @@ void HaloUi::onUnitStep(lv_event_t* e) {
   cfg.save();
   ui().updateToggles();
   evlog("SETTING temp unit %s", cfg.tempUnitName());
+  network().publishTelemetry();
+}
+
+void HaloUi::onHistStep(lv_event_t* e) {
+  if (touchDragged()) return;
+  Settings& cfg = settings();
+  int v = (int)cfg.historyIntervalS + (int)(intptr_t)lv_event_get_user_data(e) * 30;
+  if (v < 30) v = 30;
+  if (v > 1800) v = 1800;
+  cfg.historyIntervalS = (uint16_t)v;
+  cfg.save();
+  evlog("SETTING history interval %us", v);
+  ui().updateToggles();
   network().publishTelemetry();
 }
 
@@ -1084,6 +1118,8 @@ void HaloUi::refreshClock(const UiStatus& status) {
 }
 
 void HaloUi::refresh(const UiStatus& status) {
+  if (connSsid_ != nullptr) lv_label_set_text(connSsid_, settings().wifiSsid[0] ? settings().wifiSsid : "--");
+  if (connIp_ != nullptr) lv_label_set_text(connIp_, status.ip[0] ? status.ip : "--");
   const Readings& r = *status.readings;
   if (r.aqiOk) {
     char buf[16];
@@ -1406,7 +1442,10 @@ void HaloUi::loop(const UiStatus& status) {
     closeBias();
   }
   int swipe = touchTakeSwipe();
-  if (biasEdit_ < 0) {
+  if (detailOverlay_ != nullptr && !lv_obj_has_flag(detailOverlay_, LV_OBJ_FLAG_HIDDEN)) {
+    // Any horizontal swipe leaves the detail overlay for the page beneath.
+    if (swipe != 0) hideWeatherDetail();
+  } else if (biasEdit_ < 0) {
     if (swipe > 0) nextPage();
     else if (swipe < 0) prevPage();
   }

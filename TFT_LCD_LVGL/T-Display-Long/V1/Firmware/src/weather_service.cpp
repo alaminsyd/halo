@@ -207,6 +207,7 @@ bool WeatherService::fetch(float lat, float lon) {
   WxData next;
   next.valid = true;
   next.fetchedMs = millis();
+  { time_t t = time(nullptr); if (t > 1700000000) next.nowEpoch = (uint32_t)t; }
   next.tempC = cur["temperature_2m"].as<float>();
   next.feelsC = cur["apparent_temperature"] | next.tempC;
   next.humidity = (uint8_t)(cur["relative_humidity_2m"] | 0);

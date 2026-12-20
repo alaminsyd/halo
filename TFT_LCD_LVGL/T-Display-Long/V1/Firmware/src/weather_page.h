@@ -40,6 +40,7 @@ class WeatherPage {
   static constexpr int kRows = kWxDays - 1;
 
   struct Cell {
+    lv_obj_t* box = nullptr;
     lv_obj_t* time = nullptr;
     lv_obj_t* temp = nullptr;
     lv_obj_t* rain = nullptr;
