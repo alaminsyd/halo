@@ -6,6 +6,7 @@
 #include <HTTPUpdate.h>
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
+#include <esp_heap_caps.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -375,6 +376,66 @@ bool NetworkService::publish(const char* topic, const char* payload, bool retain
   return mqtt_.publish(topic, payload, retain);
 }
 
+// Two Wi-Fi slots: slot 0 = wifiSsid2 (preferred, e.g. hotel), slot 1 =
+// wifiSsid (fallback). With only wifiSsid set, slot 0 is that network.
+void NetworkService::wifiBeginSlot(uint8_t slot) {
+  const Settings& c = settings();
+  bool pref = (slot == 0 && c.wifiSsid2[0]);
+  const char* ssid = pref ? c.wifiSsid2 : c.wifiSsid;
+  const char* pass = pref ? c.wifiPass2 : c.wifiPass;
+  if (ssid[0] == 0) { ssid = c.wifiSsid; pass = c.wifiPass; }
+  wifiSlot_ = slot;
+  wifiTryAtMs_ = millis();
+  evlog("WIFI try slot=%u ssid=%s%s", (unsigned)slot, ssid, pref ? " (preferred)" : "");
+  Serial.printf("Wi-Fi connecting to %s\n", ssid);
+  WiFi.begin(ssid, pass);
+}
+
+void NetworkService::publishWifi() {
+  if (!mqtt_.connected()) return;
+  JsonDocument doc;
+  doc["ssid"] = WiFi.SSID();
+  doc["ip"] = ip_;
+  doc["rssi"] = WiFi.RSSI();
+  doc["slot"] = wifiSlot_;
+  doc["locked"] = wifiLocked_;
+  doc["portal"] = (int)captive().state();
+  char topic[64];
+  snprintf(topic, sizeof(topic), "%s/wifi", root_);
+  char body[224];
+  size_t n = serializeJson(doc, body, sizeof(body));
+  if (n > 0 && n < sizeof(body)) mqtt_.publish(topic, body, true);
+}
+
+void NetworkService::doWifiScan() {
+  int n = WiFi.scanNetworks();
+  evlog("WIFI scan n=%d", n);
+  JsonDocument doc;
+  JsonArray arr = doc["nets"].to<JsonArray>();
+  bool sawTarget = false;
+  int added = 0;
+  for (int i = 0; i < n && added < 20; i++) {
+    String s = WiFi.SSID(i);
+    if (s.length() == 0) continue;
+    JsonObject o = arr.add<JsonObject>();
+    o["s"] = s;
+    o["r"] = WiFi.RSSI(i);
+    o["e"] = WiFi.encryptionType(i) != WIFI_AUTH_OPEN;
+    added++;
+    if (settings().wifiSsid2[0] && strcmp(s.c_str(), settings().wifiSsid2) == 0) sawTarget = true;
+  }
+  doc["target"] = settings().wifiSsid2;
+  doc["target_seen"] = sawTarget;
+  char topic[64];
+  snprintf(topic, sizeof(topic), "%s/wifi_scan", root_);
+  char* body = (char*)heap_caps_malloc(1792, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  static char fallback[1792];
+  if (body == nullptr) body = fallback;
+  size_t len = serializeJson(doc, body, 1791);
+  if (len > 0 && len < 1791) mqtt_.publish(topic, body, false);
+  WiFi.scanDelete();
+}
+
 void NetworkService::begin() {
   instance_ = this;
   uint8_t mac[6];
@@ -392,11 +453,10 @@ void NetworkService::begin() {
   WiFi.setHostname(hostname_);
   WiFi.setAutoReconnect(true);
   WiFi.mode(WIFI_STA);
-  if (settings().wifiSsid[0] == 0) {
+  if (settings().wifiSsid[0] == 0 && settings().wifiSsid2[0] == 0) {
     startAp();
   } else {
-    Serial.printf("Wi-Fi connecting to %s\n", settings().wifiSsid);
-    WiFi.begin(settings().wifiSsid, settings().wifiPass);
+    wifiBeginSlot(0);
     wifiDownSince_ = millis();
     wifiRetryMs_ = wifiDownSince_;
   }
@@ -463,6 +523,7 @@ void NetworkService::onStaReady() {
   IPAddress addr = WiFi.localIP();
   snprintf(ip_, sizeof(ip_), "%u.%u.%u.%u", addr[0], addr[1], addr[2], addr[3]);
   Serial.printf("Wi-Fi %s as %s\n", ip_, hostname_);
+  evlog("WIFI up %s ip=%s", WiFi.SSID().c_str(), ip_);
   configTzTime(settings().tz, "pool.ntp.org", "time.nist.gov");
   if (MDNS.begin(hostname_)) {
     MDNS.addService("http", "tcp", 80);
@@ -536,6 +597,18 @@ void NetworkService::connectMqtt() {
     return;
   }
   mqtt_.subscribe(cmdFilter_);
+  publishWifi();
+  {
+    // Recent event-log lines for remote diagnostics (retained).
+    static char* tailP = (char*)heap_caps_malloc(1025, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    static char tailFallback[1025];
+    char* tail = tailP != nullptr ? tailP : tailFallback;
+    size_t tn = evlogTail(tail, 1024);
+    tail[tn] = 0;
+    char topic[64];
+    snprintf(topic, sizeof(topic), "%s/log_tail", root_);
+    mqtt_.publish(topic, tail, true);
+  }
   // HA publishes "online" here when it starts; resend everything so a broker that lost
   // its retained messages doesn't leave stable sensors unknown until they next change.
   mqtt_.subscribe(kHaStatusTopic);
@@ -1004,6 +1077,28 @@ void NetworkService::handleCmd(const char* cmd, const char* body) {
     copyField(cfg.deviceName, sizeof(cfg.deviceName), body);
     save = true;
     rediscover = true;  // HA entity names are built from the device name
+  } else if (strcmp(cmd, "text/wifi_ssid") == 0) {
+    copyField(cfg.wifiSsid, sizeof(cfg.wifiSsid), body);
+    save = true;
+  } else if (strcmp(cmd, "text/wifi_pass") == 0) {
+    copyField(cfg.wifiPass, sizeof(cfg.wifiPass), body);
+    save = true;
+  } else if (strcmp(cmd, "text/wifi2_ssid") == 0) {
+    copyField(cfg.wifiSsid2, sizeof(cfg.wifiSsid2), body);
+    save = true;
+  } else if (strcmp(cmd, "text/wifi2_pass") == 0) {
+    copyField(cfg.wifiPass2, sizeof(cfg.wifiPass2), body);
+    save = true;
+  } else if (strcmp(cmd, "wifi/scan") == 0) {
+    wifiScanRequest_ = true;
+  } else if (strcmp(cmd, "wifi/apply") == 0) {
+    wifiLocked_ = false;
+    wifiNoMqttSince_ = 0;
+    wifiDownSince_ = millis();
+    wifiBeginSlot(0);
+  } else if (strcmp(cmd, "wifi/fallback") == 0) {
+    wifiLocked_ = true;
+    wifiBeginSlot(1);
   } else if (strcmp(cmd, "switch/startup_blink") == 0) {
     cfg.startupBlink = isOn(body);
     save = true;
@@ -1786,6 +1881,10 @@ void NetworkService::handleApi() {
   doc["ring_custom"] = ring().customColor();
   doc["weather_age_s"] = weather().ageMs() == UINT32_MAX ? -1 : (int)(weather().ageMs() / 1000UL);
   doc["portal_state"] = (int)captive().state();
+  doc["wifi_ssid"] = WiFi.SSID();
+  doc["wifi_slot"] = wifiSlot_;
+  doc["wifi_locked"] = wifiLocked_;
+  doc["wifi_no_broker_s"] = wifiNoMqttSince_ ? (millis() - wifiNoMqttSince_) / 1000UL : 0;
   String body;
   serializeJson(doc, body);
   server_.send(200, "application/json", body);
@@ -1816,14 +1915,23 @@ void NetworkService::loop() {
     staReady_ = false;
     wl_status_t st = WiFi.status();
     bool joining = st == WL_IDLE_STATUS || st == WL_SCAN_COMPLETED;
-    if (settings().wifiSsid[0] && wifiDownSince_ == 0) wifiDownSince_ = millis();
-    if (settings().wifiSsid[0] == 0) {
+    const Settings& wc = settings();
+    bool haveAny = wc.wifiSsid[0] || wc.wifiSsid2[0];
+    if (haveAny && wifiDownSince_ == 0) wifiDownSince_ = millis();
+    if (!haveAny) {
       startAp();
-    } else if (!joining && millis() - wifiRetryMs_ > 15000) {
-      wifiRetryMs_ = millis();
-      WiFi.begin(settings().wifiSsid, settings().wifiPass);
+    } else if (!joining && millis() - wifiTryAtMs_ > 20000) {
+      // 20 s per attempt. Preferred slot gets one try; then fall back to
+      // wifiSsid and stay there until reboot / wifi/apply.
+      bool haveTwo = wc.wifiSsid2[0] && wc.wifiSsid[0];
+      uint8_t next = wifiSlot_;
+      if (haveTwo && !wifiLocked_) {
+        next = wifiSlot_ == 0 ? 1 : 0;
+        if (next == 1) wifiLocked_ = true;
+      }
+      wifiBeginSlot(next);
     }
-    if (settings().wifiSsid[0] && wifiDownSince_ && millis() - wifiDownSince_ > 60000) startAp();
+    if (haveAny && wifiDownSince_ && millis() - wifiDownSince_ > 60000) startAp();
   }
 
   if (wifiConnected() && mqttConfigured()) {
@@ -1873,6 +1981,29 @@ void NetworkService::loop() {
         lastDiscoveryMs_ = now;
       }
     }
+  }
+
+  // Joined the preferred Wi-Fi but the broker is unreachable for 5 min (e.g.
+  // a captive portal we could not pass): fall back to the other network.
+  if (wifiConnected() && mqttConfigured()) {
+    if (mqtt_.connected()) {
+      wifiNoMqttSince_ = 0;
+    } else if (!wifiLocked_ && settings().wifiSsid2[0] && settings().wifiSsid[0] && wifiSlot_ == 0) {
+      if (wifiNoMqttSince_ == 0) wifiNoMqttSince_ = millis();
+      else if (millis() - wifiNoMqttSince_ > 300000UL) {
+        evlog("WIFI no broker 300s on preferred, falling back");
+        wifiLocked_ = true;
+        wifiNoMqttSince_ = 0;
+        wifiBeginSlot(1);
+      }
+    }
+  } else {
+    wifiNoMqttSince_ = 0;
+  }
+
+  if (wifiScanRequest_ && mqtt_.connected()) {
+    wifiScanRequest_ = false;
+    doWifiScan();
   }
 
   // Gateway watchdog: when a network and MQTT broker are configured but the

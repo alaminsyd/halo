@@ -15,6 +15,8 @@ void evlogTrace(const char* fmt, ...) __attribute__((format(printf, 1, 2)));
 // Periodic housekeeping: heap line, deferred flash save. Call from loop().
 void evlogTick();
 void evlogDump(String& out);
+// Newest part of the RTC ring as plain text (not NUL-terminated copy; returns bytes).
+size_t evlogTail(char* out, size_t max);
 // Write the ring tail to flash (NVS) immediately. Safe from the hang watchdog:
 // the main loop that normally saves it is blocked at that point.
 void evlogSaveNow();

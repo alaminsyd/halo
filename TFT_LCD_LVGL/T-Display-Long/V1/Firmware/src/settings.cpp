@@ -71,6 +71,8 @@ void Settings::load() {
   g_prefs.getString("dname", deviceName, sizeof(deviceName));
   g_prefs.getString("ssid", wifiSsid, sizeof(wifiSsid));
   g_prefs.getString("pass", wifiPass, sizeof(wifiPass));
+  g_prefs.getString("ssid2", wifiSsid2, sizeof(wifiSsid2));
+  g_prefs.getString("pass2", wifiPass2, sizeof(wifiPass2));
   g_prefs.getString("mhost", mqttHost, sizeof(mqttHost));
   mqttPort = g_prefs.getUShort("mport", mqttPort);
   g_prefs.getString("muser", mqttUser, sizeof(mqttUser));
@@ -120,6 +122,8 @@ void Settings::save() const {
   g_prefs.putString("dname", deviceName);
   g_prefs.putString("ssid", wifiSsid);
   g_prefs.putString("pass", wifiPass);
+  g_prefs.putString("ssid2", wifiSsid2);
+  g_prefs.putString("pass2", wifiPass2);
   g_prefs.putString("mhost", mqttHost);
   g_prefs.putUShort("mport", mqttPort);
   g_prefs.putString("muser", mqttUser);

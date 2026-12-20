@@ -197,3 +197,10 @@ void evlogSaveNow() { saveToFlash(); }
 void evlogWatchdogHold(bool hold) { g_watchdogHold = hold; }
 
 bool evlogWatchdogHeld() { return g_watchdogHold; }
+
+size_t evlogTail(char* out, size_t max) {
+  if (out == nullptr || max == 0) return 0;
+  size_t n = ringRead(out, max);
+  if (n < max) out[n] = 0; else out[max - 1] = 0;
+  return n;
+}

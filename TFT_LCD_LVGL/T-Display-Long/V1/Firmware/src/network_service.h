@@ -39,6 +39,9 @@ class NetworkService {
   void startAp();
   void stopAp();
   void onStaReady();
+  void wifiBeginSlot(uint8_t slot);
+  void doWifiScan();
+  void publishWifi();
   void connectMqtt();
   void publishDiscovery();
   void publishStates(bool force = false);
@@ -92,6 +95,11 @@ class NetworkService {
   uint32_t lastDiscoveryMs_ = 0;
   uint32_t wifiDownSince_ = 0;
   uint32_t wifiRetryMs_ = 0;
+  uint8_t wifiSlot_ = 0;         // 0 = preferred (wifiSsid2), 1 = fallback (wifiSsid)
+  bool wifiLocked_ = false;      // preferred failed: stay on the fallback until reboot/apply
+  bool wifiScanRequest_ = false;
+  uint32_t wifiTryAtMs_ = 0;
+  uint32_t wifiNoMqttSince_ = 0;
   uint32_t gatewayDownSince_ = 0;
   uint32_t lastUpdateCheckMs_ = 0;
   uint32_t updateReadyMs_ = 0;

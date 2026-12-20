@@ -151,9 +151,13 @@ bool CaptivePortal::submitForm(const String& page, const String& baseUrl) {
                       type == "username" || type == "" ||
                       ciContains(name, "user") || ciContains(name, "email") ||
                       ciContains(name, "login") || ciContains(name, "account");
+      bool checkbox = type == "checkbox" || type == "radio";
+      bool submit = type == "submit" || type == "button";
       String fill;
       if (password) { fill = settings().portalPass; sawPassword = true; }
       else if (hidden) { fill = val; }
+      else if (checkbox) { fill = val.length() ? val : "on"; }
+      else if (submit) { fill = val.length() ? val : "1"; }
       else if (userLike && !sawUser) { fill = settings().portalUser; sawUser = true; }
       else continue;
       if (fieldCount < 8) {
