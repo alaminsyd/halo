@@ -1147,7 +1147,10 @@ void HaloUi::onRebootHold(lv_event_t* e) {
 
 void HaloUi::toggleRing() {
   ring().setPower(!ring().power());
-  evlog("RING %s from device page", ring().power() ? "on" : "off");
+  Settings& cfg = settings();
+  cfg.ringOn = ring().power();
+  cfg.save();
+  evlog("RING %s saved", cfg.ringOn ? "on" : "off");
 }
 
 void HaloUi::applyBrightness(int pct, bool persist) {

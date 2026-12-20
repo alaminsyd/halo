@@ -24,6 +24,7 @@ struct Settings {
   float gasBias[7];
   bool co2Asc;
   bool startupBlink;
+  bool ringOn;  // last ring-light power state, restored at boot
   bool batteryFitted;  // SY6970: keep the battery path and charging on
   uint8_t backlight;
   bool historyEnabled;

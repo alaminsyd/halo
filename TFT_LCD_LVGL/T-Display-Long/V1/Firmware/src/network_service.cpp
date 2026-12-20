@@ -1055,6 +1055,11 @@ void NetworkService::handleCmd(const char* cmd, const char* body) {
   } else if (strcmp(cmd, "update/install") == 0) {
     if (strcmp(body, "INSTALL") == 0 && !updating_) installRequested_ = true;
   } else if (strcmp(cmd, "ring") == 0) {
+    Settings& rcfg = settings();
+    auto persistRing = [&]() {
+      rcfg.ringOn = ring().power();
+      rcfg.save();
+    };
     if (body[0] != '{') {
       ring().setPower(isOn(body));
     } else {
@@ -1069,6 +1074,7 @@ void NetworkService::handleCmd(const char* cmd, const char* body) {
         if (ring().power()) ring().consumePureBlueAsWhite();
       }
     }
+    persistRing();
     publishRing();
   } else if (strcmp(cmd, "backlight") == 0) {
     uint8_t level = backlight().level();

@@ -110,14 +110,17 @@ void QuotePage::refresh() {
 }
 
 void NewsPage::build(lv_obj_t* tile) {
+  lv_obj_t* head = label(tile, "NEWS OF THE HOUR", &lv_font_montserrat_14, kAccent);
+  lv_obj_set_width(head, lv_pct(100));
+  lv_obj_set_style_text_letter_space(head, 2, 0);
   for (int i = 0; i < kTopNews; i++) {
     Row& r = rows_[i];
-    r.box = card(tile, 66);
+    r.box = card(tile, 74);
     lv_obj_set_flex_flow(r.box, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(r.box, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_column(r.box, 8, 0);
     r.idx = label(r.box, "", &lv_font_montserrat_14, kAccent);
-    r.title = label(r.box, "", &lv_font_montserrat_12, kText);
+    r.title = label(r.box, "", &lv_font_montserrat_14, kText);
     lv_obj_set_width(r.title, 112);
     lv_label_set_long_mode(r.title, LV_LABEL_LONG_WRAP);
     r.when = label(r.box, "", &lv_font_montserrat_12, kMuted);

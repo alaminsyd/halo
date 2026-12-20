@@ -44,6 +44,7 @@ void setup() {
   backlight().begin();
   backlight().setLevel(settings().backlight);
   ring().begin();
+  ring().setPower(settings().ringOn);
   displayBegin();
   touchBegin();
   pmuBegin();
