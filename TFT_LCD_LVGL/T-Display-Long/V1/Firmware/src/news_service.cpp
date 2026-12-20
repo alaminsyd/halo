@@ -14,7 +14,7 @@
 namespace {
 NewsService g_news;
 constexpr uint32_t kRefreshMs = 10 * 60 * 1000UL;
-constexpr uint32_t kQuoteMs = 30 * 60 * 1000UL;
+constexpr uint32_t kQuoteMs = 10 * 60 * 1000UL;
 constexpr uint32_t kMinGapMs = 60000;
 constexpr size_t kBodyCap = 16384;
 
