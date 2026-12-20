@@ -743,7 +743,7 @@ void sliderRow(lv_obj_t* parent, lv_obj_t** sliderOut, lv_obj_t** pctOut, void (
                void (*releaseCb)(lv_event_t*)) {
   lv_obj_t* row = lv_obj_create(parent);
   lv_obj_set_width(row, lv_pct(100));
-  lv_obj_set_height(row, 40);
+  lv_obj_set_height(row, 32);
   lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, 0);
   lv_obj_set_style_border_width(row, 0, 0);
   lv_obj_set_style_pad_all(row, 0, 0);
@@ -754,14 +754,16 @@ void sliderRow(lv_obj_t* parent, lv_obj_t** sliderOut, lv_obj_t** pctOut, void (
   lv_obj_t* slider = lv_slider_create(row);
   lv_obj_set_flex_grow(slider, 1);
   lv_obj_set_width(slider, 0);
-  lv_obj_set_height(slider, 22);
+  lv_obj_set_height(slider, 18);
   lv_obj_set_style_pad_all(slider, 0, LV_PART_MAIN);
+  lv_obj_set_style_pad_ver(slider, -2, LV_PART_KNOB);
+  lv_obj_set_style_pad_hor(slider, -2, LV_PART_KNOB);
   lv_slider_set_range(slider, 20, 100);
   lv_obj_add_event_cb(slider, cb, LV_EVENT_VALUE_CHANGED, nullptr);
   if (releaseCb != nullptr) lv_obj_add_event_cb(slider, releaseCb, LV_EVENT_RELEASED, nullptr);
   *sliderOut = slider;
-  *pctOut = text(row, "--%", &lv_font_montserrat_18, kMuted);
-  lv_obj_set_width(*pctOut, 44);
+  *pctOut = text(row, "--%", &lv_font_montserrat_14, kMuted);
+  lv_obj_set_width(*pctOut, 36);
   lv_obj_set_style_text_align(*pctOut, LV_TEXT_ALIGN_RIGHT, 0);
 }
 
