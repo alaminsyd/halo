@@ -78,8 +78,10 @@ void copyField(char* dst, size_t n, const String& src) {
   dst[n - 1] = 0;
 }
 
-const char kVersionUrl[] = "https://yashmulgaonkar.github.io/halo/firmware-lvgl/version.txt";
-const char kFirmwareUrl[] = "https://yashmulgaonkar.github.io/halo/firmware-lvgl/firmware.bin";
+const char kVersionUrl[] =
+    "https://raw.githubusercontent.com/alaminsyd/halo/ota/firmware-lvgl/version.txt";
+const char kFirmwareUrl[] =
+    "https://raw.githubusercontent.com/alaminsyd/halo/ota/firmware-lvgl/firmware.bin";
 
 bool clockReady() {
   return time(nullptr) > 1704067200;
@@ -1663,7 +1665,7 @@ void NetworkService::publishFirmwareUpdate() {
   doc["title"] = "HALO LVGL firmware (new UI)";
   if (strcmp(latest, HALO_FW_VERSION) != 0) {
     char rel[96];
-    snprintf(rel, sizeof(rel), "https://github.com/yashmulgaonkar/halo/releases/tag/lvgl-%s", latest);
+    snprintf(rel, sizeof(rel), "https://github.com/alaminsyd/halo/releases/tag/lvgl-%s", latest);
     doc["release_url"] = rel;
   }
   char topic[64];

@@ -211,7 +211,9 @@ bool NewsService::snapshot(NewsData& out) const {
   if (xSemaphoreTake((SemaphoreHandle_t)lock_, pdMS_TO_TICKS(100)) != pdTRUE) return false;
   out = data_;
   xSemaphoreGive((SemaphoreHandle_t)lock_);
-  return data_.valid;
+  // Quote and headlines arrive independently; a failed news fetch must
+  // not hide a quote that was fetched fine (and vice versa).
+  return data_.valid || data_.quote[0] != 0;
 }
 
 bool NewsService::fetchFeed(const char* url, const char* source, NewsItem* items, int maxItems) {

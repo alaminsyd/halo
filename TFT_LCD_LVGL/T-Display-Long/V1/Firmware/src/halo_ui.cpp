@@ -327,18 +327,18 @@ void HaloUi::buildMenu(lv_obj_t* tile, int slot) {
 }
 
 void HaloUi::buildQuote(lv_obj_t* tile) {
-  // No header: buildQuote uses the full screen.
+  buildMenu(tile, kQuotePage);
   quotePage_.build(tile);
 }
 
 void HaloUi::buildNews(lv_obj_t* tile) {
-  // No header: buildNews uses the full screen.
+  buildMenu(tile, kNewsPage);
   newsPage_.build(tile);
 }
 
 void HaloUi::buildWeather(lv_obj_t* tile) {
   lv_obj_set_flex_align(tile, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-  // No header: buildWeather uses the full screen.
+  buildMenu(tile, kWeatherPage);
   weatherPage_.build(tile);
 }
 
