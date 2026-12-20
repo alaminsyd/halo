@@ -246,17 +246,20 @@ void HaloUi::begin() {
   }
 
   buildWeather(tiles_[kWeatherPage]);
+  weatherPage_.setOpenDetailCallback([](int day) { ui().openWeatherDetail(day); });
+  buildDetail(tiles_[kDetailPage]);
   buildAir(tiles_[kAirPage]);
   buildGases(tiles_[kGasPage]);
   buildDevice(tiles_[kDevicePage]);
   buildSettings(tiles_[kSettingsPage]);
   buildSettings2(tiles_[kSettings2Page]);
   buildSettings3(tiles_[kSettings3Page]);
+  buildSettings4(tiles_[kSettings4Page]);
   updateToggles();
   lv_obj_set_tile_id(tv_, kAirPage, 0, LV_ANIM_OFF);
 
   lv_obj_t* dock = lv_obj_create(lv_layer_top());
-  lv_obj_set_size(dock, 96, 9);
+  lv_obj_set_size(dock, 116, 9);
   lv_obj_align(dock, LV_ALIGN_BOTTOM_MID, 0, 0);
   lv_obj_set_style_bg_opa(dock, LV_OPA_TRANSP, 0);
   lv_obj_set_style_border_width(dock, 0, 0);
@@ -320,6 +323,16 @@ void HaloUi::buildWeather(lv_obj_t* tile) {
   lv_obj_set_flex_align(tile, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
   buildMenu(tile, kWeatherPage);
   weatherPage_.build(tile);
+}
+
+void HaloUi::buildDetail(lv_obj_t* tile) {
+  buildMenu(tile, kDetailPage);
+  weatherPage_.buildDetail(tile);
+}
+
+void HaloUi::openWeatherDetail(int day) {
+  weatherPage_.showDetail(day);
+  showPage(kDetailPage, "weather-detail");
 }
 
 void HaloUi::buildAir(lv_obj_t* tile) {
@@ -502,66 +515,212 @@ void HaloUi::buildDevice(lv_obj_t* tile) {
   lv_obj_set_width(lv_obj_get_child(body, -1), lv_pct(100));
 }
 
+namespace {
+// One settings block: heading on its own line, control underneath, card
+// styled like the dashboard cards. Tiles are 640 tall (618 usable), so
+// blocks are sized generously and distributed with SPACE_BETWEEN rather
+// than crammed against the top edge.
+lv_obj_t* settingBlock(lv_obj_t* tile, const char* heading) {
+  lv_obj_t* block = lv_obj_create(tile);
+  lv_obj_set_width(block, lv_pct(100));
+  lv_obj_set_height(block, LV_SIZE_CONTENT);
+  lv_obj_set_style_bg_color(block, hex(kCard), 0);
+  lv_obj_set_style_bg_opa(block, LV_OPA_COVER, 0);
+  lv_obj_set_style_border_width(block, 0, 0);
+  lv_obj_set_style_radius(block, 14, 0);
+  lv_obj_set_style_pad_all(block, 12, 0);
+  lv_obj_set_style_shadow_width(block, 0, 0);
+  lv_obj_set_flex_flow(block, LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_flex_align(block, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_set_style_pad_row(block, 10, 0);
+  lv_obj_clear_flag(block, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_t* head = text(block, heading, &lv_font_montserrat_14, kMuted);
+  lv_obj_set_style_text_letter_space(head, 1, 0);
+  return block;
+}
+
+lv_obj_t* pillBtn(lv_obj_t* parent, const char* labelText, void (*cb)(lv_event_t*), intptr_t arg) {
+  lv_obj_t* btn = lv_obj_create(parent);
+  lv_obj_set_width(btn, lv_pct(100));
+  lv_obj_set_height(btn, 52);
+  lv_obj_set_style_radius(btn, 14, 0);
+  lv_obj_set_style_border_width(btn, 0, 0);
+  lv_obj_set_style_pad_all(btn, 0, 0);
+  lv_obj_set_style_shadow_width(btn, 0, 0);
+  lv_obj_set_style_bg_color(btn, hex(0x2C3544), LV_PART_MAIN);
+  lv_obj_set_style_bg_opa(btn, LV_OPA_COVER, LV_PART_MAIN);
+  lv_obj_clear_flag(btn, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_add_flag(btn, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_add_event_cb(btn, cb, LV_EVENT_CLICKED, (void*)arg);
+  lv_obj_t* mark = text(btn, labelText, &lv_font_montserrat_18, kText);
+  lv_obj_center(mark);
+  lv_obj_clear_flag(mark, LV_OBJ_FLAG_CLICKABLE);
+  return btn;
+}
+
+void sliderRow(lv_obj_t* parent, lv_obj_t** sliderOut, lv_obj_t** pctOut, void (*cb)(lv_event_t*),
+               void (*releaseCb)(lv_event_t*)) {
+  lv_obj_t* row = lv_obj_create(parent);
+  lv_obj_set_width(row, lv_pct(100));
+  lv_obj_set_height(row, 40);
+  lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, 0);
+  lv_obj_set_style_border_width(row, 0, 0);
+  lv_obj_set_style_pad_all(row, 0, 0);
+  lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+  lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_set_style_pad_column(row, 10, 0);
+  lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_t* slider = lv_slider_create(row);
+  lv_obj_set_flex_grow(slider, 1);
+  lv_obj_set_height(slider, 24);
+  lv_slider_set_range(slider, 20, 100);
+  lv_obj_add_event_cb(slider, cb, LV_EVENT_VALUE_CHANGED, nullptr);
+  if (releaseCb != nullptr) lv_obj_add_event_cb(slider, releaseCb, LV_EVENT_RELEASED, nullptr);
+  *sliderOut = slider;
+  *pctOut = text(row, "--%", &lv_font_montserrat_18, kMuted);
+  lv_obj_set_width(*pctOut, 56);
+  lv_obj_set_style_text_align(*pctOut, LV_TEXT_ALIGN_RIGHT, 0);
+}
+
+// Stepper row: "−" button, centred value label, "+" button. Height 48.
+lv_obj_t* stepperRow(lv_obj_t* parent, lv_obj_t** valueOut, void (*cb)(lv_event_t*), int wEach) {
+  lv_obj_t* row = lv_obj_create(parent);
+  lv_obj_set_width(row, lv_pct(100));
+  lv_obj_set_height(row, 48);
+  lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, 0);
+  lv_obj_set_style_border_width(row, 0, 0);
+  lv_obj_set_style_pad_all(row, 0, 0);
+  lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+  lv_obj_set_flex_align(row, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+  auto makeBtn = [&](const char* labelText, int dir) {
+    lv_obj_t* b = lv_obj_create(row);
+    lv_obj_set_size(b, wEach, 48);
+    lv_obj_set_style_radius(b, 14, 0);
+    lv_obj_set_style_border_width(b, 0, 0);
+    lv_obj_set_style_pad_all(b, 0, 0);
+    lv_obj_set_style_shadow_width(b, 0, 0);
+    lv_obj_set_style_bg_color(b, hex(0x2C3544), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(b, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_clear_flag(b, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, (void*)(intptr_t)dir);
+    lv_obj_t* m = text(b, labelText, &lv_font_montserrat_18, kText);
+    lv_obj_center(m);
+    lv_obj_clear_flag(m, LV_OBJ_FLAG_CLICKABLE);
+    return b;
+  };
+  makeBtn("-", -1);
+  *valueOut = text(row, "--", &lv_font_montserrat_18, kText);
+  makeBtn("+", 1);
+  return row;
+}
+}  // namespace
+
 void HaloUi::buildSettings(lv_obj_t* tile) {
-  // Usable tile height is 158 px (180 - top/bottom pads). Budget every
-  // control against it or the last row clips off the bottom edge.
-  lv_obj_set_style_pad_row(tile, 4, 0);
   buildMenu(tile, kSettingsPage);
+  lv_obj_set_flex_align(tile, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 
-  // Ring light power, toggled locally (same runtime effect as the portal/MQTT
-  // switch; showAir re-enables it automatically when air data arrives).
-  lv_obj_t* ringRow = rowCard(tile, 30);
-  lv_obj_set_flex_flow(ringRow, LV_FLEX_FLOW_ROW);
-  lv_obj_set_flex_align(ringRow, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-  lv_obj_clear_flag(ringRow, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
-  text(ringRow, "RING LIGHT", &lv_font_montserrat_14, kText);
-  ringBtn_ = lv_obj_create(ringRow);
-  lv_obj_set_size(ringBtn_, 96, 28);
-  lv_obj_set_style_radius(ringBtn_, 16, 0);
-  lv_obj_set_style_border_width(ringBtn_, 0, 0);
-  lv_obj_set_style_pad_all(ringBtn_, 0, 0);
-  lv_obj_set_style_shadow_width(ringBtn_, 0, 0);
-  lv_obj_clear_flag(ringBtn_, LV_OBJ_FLAG_SCROLLABLE);
-  lv_obj_add_flag(ringBtn_, LV_OBJ_FLAG_CLICKABLE);
-  lv_obj_add_event_cb(ringBtn_, HaloUi::onRingTap, LV_EVENT_CLICKED, nullptr);
-  ringBtnLabel_ = text(ringBtn_, "ON", &lv_font_montserrat_14, kText);
-  lv_obj_center(ringBtnLabel_);
-  lv_obj_clear_flag(ringBtnLabel_, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_t* ringBlock = settingBlock(tile, "RING LIGHT");
+  ringBtn_ = pillBtn(ringBlock, "ON", HaloUi::onRingTap, 0);
+  ringBtnLabel_ = lv_obj_get_child(ringBtn_, 0);
 
-  // Screen brightness.
-  lv_obj_t* brightRow = rowCard(tile, 30);
-  lv_obj_set_flex_flow(brightRow, LV_FLEX_FLOW_ROW);
-  lv_obj_set_flex_align(brightRow, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-  lv_obj_set_style_pad_column(brightRow, 12, 0);
-  lv_obj_clear_flag(brightRow, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
-  text(brightRow, "SCREEN", &lv_font_montserrat_14, kText);
-  brightSlider_ = lv_slider_create(brightRow);
-  lv_obj_set_size(brightSlider_, 380, 20);
-  lv_slider_set_range(brightSlider_, 20, 100);
-  lv_obj_add_event_cb(brightSlider_, HaloUi::onBrightChange, LV_EVENT_VALUE_CHANGED, nullptr);
-  lv_obj_add_event_cb(brightSlider_, HaloUi::onBrightRelease, LV_EVENT_RELEASED, nullptr);
-  brightPct_ = text(brightRow, "--%", &lv_font_montserrat_14, kMuted);
-  lv_obj_set_width(brightPct_, 52);
+  lv_obj_t* screenBlock = settingBlock(tile, "SCREEN BRIGHTNESS");
+  sliderRow(screenBlock, &brightSlider_, &brightPct_, HaloUi::onBrightChange, HaloUi::onBrightRelease);
+
+  lv_obj_t* ringBrightBlock = settingBlock(tile, "RING BRIGHTNESS");
+  sliderRow(ringBrightBlock, &ringBrightSlider_, &ringBrightPct_, HaloUi::onRingBrightChange, nullptr);
+
+  lv_obj_t* effectBlock = settingBlock(tile, "RING EFFECT");
+  stepperRow(effectBlock, &ringEffectVal_, HaloUi::onEffectStep, 64);
+}
+
+void HaloUi::buildSettings2(lv_obj_t* tile) {
+  buildMenu(tile, kSettings2Page);
+  lv_obj_set_flex_align(tile, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+
+  auto makeToggle = [&](int id, const char* heading) {
+    lv_obj_t* block = settingBlock(tile, heading);
+    lv_obj_t* btn = pillBtn(block, "OFF", HaloUi::onToggleTap, id);
+    tglBtn_[id] = btn;
+    tglLabel_[id] = lv_obj_get_child(btn, 0);
+  };
+  makeToggle(TglNight, "NIGHT MODE");
+  makeToggle(TglRotation, "PAGE ROTATION");
+  makeToggle(TglClock, "24H CLOCK");
+
+  lv_obj_t* intervalBlock = settingBlock(tile, "PAGE INTERVAL");
+  stepperRow(intervalBlock, &cycleVal_, HaloUi::onCycleStep, 64);
+}
+
+void HaloUi::buildSettings3(lv_obj_t* tile) {
+  buildMenu(tile, kSettings3Page);
+  lv_obj_set_flex_align(tile, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+
+  auto makeToggle = [&](int id, const char* heading) {
+    lv_obj_t* block = settingBlock(tile, heading);
+    lv_obj_t* btn = pillBtn(block, "OFF", HaloUi::onToggleTap, id);
+    tglBtn_[id] = btn;
+    tglLabel_[id] = lv_obj_get_child(btn, 0);
+  };
+  makeToggle(TglAsc, "CO2 AUTO-CALIBRATION");
+  makeToggle(TglBle, "BLE BROADCAST");
+  makeToggle(TglBlink, "STARTUP BLINK");
+
+  lv_obj_t* unitBlock = settingBlock(tile, "TEMPERATURE UNIT");
+  stepperRow(unitBlock, &unitVal_, HaloUi::onUnitStep, 64);
+}
+
+void HaloUi::buildSettings4(lv_obj_t* tile) {
+  buildMenu(tile, kSettings4Page);
+  lv_obj_set_flex_align(tile, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+
+  // Weather location: typed with the keyboard, geocoded against Open-Meteo.
+  // Feeds both the weather page and night-mode sunset/sunrise.
+  lv_obj_t* locBlock = settingBlock(tile, "WEATHER LOCATION");
+  lv_obj_t* locRow = lv_obj_create(locBlock);
+  lv_obj_set_width(locRow, lv_pct(100));
+  lv_obj_set_height(locRow, 44);
+  lv_obj_set_style_bg_opa(locRow, LV_OPA_TRANSP, 0);
+  lv_obj_set_style_border_width(locRow, 0, 0);
+  lv_obj_set_style_pad_all(locRow, 0, 0);
+  lv_obj_set_flex_flow(locRow, LV_FLEX_FLOW_ROW);
+  lv_obj_set_flex_align(locRow, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_set_style_pad_column(locRow, 8, 0);
+  lv_obj_clear_flag(locRow, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+  locTa_ = lv_textarea_create(locRow);
+  lv_obj_set_height(locTa_, 42);
+  lv_obj_set_flex_grow(locTa_, 1);
+  lv_textarea_set_placeholder_text(locTa_, settings().place[0] ? settings().place : "City, Region");
+  lv_textarea_set_max_length(locTa_, 40);
+  lv_textarea_set_one_line(locTa_, true);
+  lv_obj_set_style_text_font(locTa_, &lv_font_montserrat_14, 0);
+  lv_obj_set_style_text_color(locTa_, hex(kText), 0);
+  lv_obj_set_style_bg_color(locTa_, hex(0x0B1018), 0);
+  lv_obj_set_style_bg_opa(locTa_, LV_OPA_COVER, 0);
+  lv_obj_set_style_border_width(locTa_, 1, 0);
+  lv_obj_set_style_border_color(locTa_, hex(0x2C3544), 0);
+  lv_obj_add_event_cb(locTa_, HaloUi::onTaFocus, LV_EVENT_FOCUSED, nullptr);
+  lv_obj_t* setBtn = lv_obj_create(locRow);
+  lv_obj_set_size(setBtn, 76, 42);
+  lv_obj_set_style_radius(setBtn, 14, 0);
+  lv_obj_set_style_border_width(setBtn, 0, 0);
+  lv_obj_set_style_pad_all(setBtn, 0, 0);
+  lv_obj_set_style_shadow_width(setBtn, 0, 0);
+  lv_obj_set_style_bg_color(setBtn, hex(kGood), LV_PART_MAIN);
+  lv_obj_set_style_bg_opa(setBtn, LV_OPA_COVER, LV_PART_MAIN);
+  lv_obj_clear_flag(setBtn, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_add_flag(setBtn, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_add_event_cb(setBtn, HaloUi::onLocSetTap, LV_EVENT_CLICKED, nullptr);
+  lv_obj_t* setMark = text(setBtn, "SET", &lv_font_montserrat_18, 0x04140C);
+  lv_obj_center(setMark);
+  lv_obj_clear_flag(setMark, LV_OBJ_FLAG_CLICKABLE);
 
   // Captive-portal (hotel Wi-Fi) credentials, typed with the on-screen keyboard.
-  lv_obj_t* hotel = card(tile, 58);
-  lv_obj_set_style_pad_all(hotel, 4, 0);
-  lv_obj_set_flex_flow(hotel, LV_FLEX_FLOW_COLUMN);
-  lv_obj_set_style_pad_row(hotel, 4, 0);
-  lv_obj_t* head = lv_obj_create(hotel);
-  lv_obj_set_width(head, lv_pct(100));
-  lv_obj_set_height(head, 18);
-  lv_obj_set_style_bg_opa(head, LV_OPA_TRANSP, 0);
-  lv_obj_set_style_border_width(head, 0, 0);
-  lv_obj_set_style_pad_all(head, 0, 0);
-  lv_obj_set_flex_flow(head, LV_FLEX_FLOW_ROW);
-  lv_obj_set_flex_align(head, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-  lv_obj_clear_flag(head, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
-  text(head, "HOTEL WI-FI LOGIN", &lv_font_montserrat_12, kMuted);
-  portalStatus_ = text(head, "", &lv_font_montserrat_12, kGood);
+  lv_obj_t* hotel = settingBlock(tile, "HOTEL WI-FI LOGIN");
   lv_obj_t* row = lv_obj_create(hotel);
   lv_obj_set_width(row, lv_pct(100));
-  lv_obj_set_height(row, 28);
+  lv_obj_set_height(row, 44);
   lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, 0);
   lv_obj_set_style_border_width(row, 0, 0);
   lv_obj_set_style_pad_all(row, 0, 0);
@@ -571,7 +730,7 @@ void HaloUi::buildSettings(lv_obj_t* tile) {
   lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
   auto makeTa = [&](const char* placeholder, bool password) -> lv_obj_t* {
     lv_obj_t* ta = lv_textarea_create(row);
-    lv_obj_set_height(ta, 26);
+    lv_obj_set_height(ta, 42);
     lv_obj_set_flex_grow(ta, 1);
     lv_textarea_set_placeholder_text(ta, placeholder);
     lv_textarea_set_max_length(ta, 32);
@@ -591,8 +750,8 @@ void HaloUi::buildSettings(lv_obj_t* tile) {
   portalPassTa_ = makeTa("password", true);
   lv_textarea_set_text(portalPassTa_, settings().portalPass);
   lv_obj_t* saveBtn = lv_obj_create(row);
-  lv_obj_set_size(saveBtn, 74, 26);
-  lv_obj_set_style_radius(saveBtn, 15, 0);
+  lv_obj_set_size(saveBtn, 76, 42);
+  lv_obj_set_style_radius(saveBtn, 14, 0);
   lv_obj_set_style_border_width(saveBtn, 0, 0);
   lv_obj_set_style_pad_all(saveBtn, 0, 0);
   lv_obj_set_style_shadow_width(saveBtn, 0, 0);
@@ -601,119 +760,26 @@ void HaloUi::buildSettings(lv_obj_t* tile) {
   lv_obj_clear_flag(saveBtn, LV_OBJ_FLAG_SCROLLABLE);
   lv_obj_add_flag(saveBtn, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_add_event_cb(saveBtn, HaloUi::onSavePortalTap, LV_EVENT_CLICKED, nullptr);
-  lv_obj_t* saveMark = text(saveBtn, "SAVE", &lv_font_montserrat_14, 0x04140C);
+  lv_obj_t* saveMark = text(saveBtn, "SAVE", &lv_font_montserrat_18, 0x04140C);
   lv_obj_center(saveMark);
   lv_obj_clear_flag(saveMark, LV_OBJ_FLAG_CLICKABLE);
-}
 
-void HaloUi::buildSettings2(lv_obj_t* tile) {
-  lv_obj_set_style_pad_row(tile, 4, 0);
-  buildMenu(tile, kSettings2Page);
-
-  auto makeToggle = [&](int id, const char* labelText) {
-    lv_obj_t* row = rowCard(tile, 30);
-    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
-    text(row, labelText, &lv_font_montserrat_14, kText);
-    lv_obj_t* btn = lv_obj_create(row);
-    lv_obj_set_size(btn, 88, 28);
-    lv_obj_set_style_radius(btn, 14, 0);
-    lv_obj_set_style_border_width(btn, 0, 0);
-    lv_obj_set_style_pad_all(btn, 0, 0);
-    lv_obj_set_style_shadow_width(btn, 0, 0);
-    lv_obj_clear_flag(btn, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_add_flag(btn, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_add_event_cb(btn, HaloUi::onToggleTap, LV_EVENT_CLICKED, (void*)(intptr_t)id);
-    lv_obj_t* mark = text(btn, "OFF", &lv_font_montserrat_14, kText);
-    lv_obj_center(mark);
-    lv_obj_clear_flag(mark, LV_OBJ_FLAG_CLICKABLE);
-    tglBtn_[id] = btn;
-    tglLabel_[id] = mark;
-  };
-  makeToggle(TglNight, "NIGHT MODE");
-  makeToggle(TglRotation, "PAGE ROTATION");
-  makeToggle(TglClock, "24H CLOCK");
-
-  // Weather location: typed with the keyboard, geocoded against Open-Meteo.
-  // Feeds both the weather page and night-mode sunset/sunrise.
-  lv_obj_t* locRow = rowCard(tile, 30);
-  lv_obj_set_flex_flow(locRow, LV_FLEX_FLOW_ROW);
-  lv_obj_set_flex_align(locRow, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-  lv_obj_set_style_pad_column(locRow, 8, 0);
-  lv_obj_clear_flag(locRow, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
-  text(locRow, "LOCATION", &lv_font_montserrat_14, kText);
-  locTa_ = lv_textarea_create(locRow);
-  lv_obj_set_height(locTa_, 26);
-  lv_obj_set_flex_grow(locTa_, 1);
-  lv_textarea_set_placeholder_text(locTa_,
-                                   settings().place[0] ? settings().place : "City, Region");
-  lv_textarea_set_max_length(locTa_, 40);
-  lv_textarea_set_one_line(locTa_, true);
-  lv_obj_set_style_text_font(locTa_, &lv_font_montserrat_14, 0);
-  lv_obj_set_style_text_color(locTa_, hex(kText), 0);
-  lv_obj_set_style_bg_color(locTa_, hex(0x0B1018), 0);
-  lv_obj_set_style_bg_opa(locTa_, LV_OPA_COVER, 0);
-  lv_obj_set_style_border_width(locTa_, 1, 0);
-  lv_obj_set_style_border_color(locTa_, hex(0x2C3544), 0);
-  lv_obj_add_event_cb(locTa_, HaloUi::onTaFocus, LV_EVENT_FOCUSED, nullptr);
-  lv_obj_t* setBtn = lv_obj_create(locRow);
-  lv_obj_set_size(setBtn, 72, 30);
-  lv_obj_set_style_radius(setBtn, 15, 0);
-  lv_obj_set_style_border_width(setBtn, 0, 0);
-  lv_obj_set_style_pad_all(setBtn, 0, 0);
-  lv_obj_set_style_shadow_width(setBtn, 0, 0);
-  lv_obj_set_style_bg_color(setBtn, hex(kGood), LV_PART_MAIN);
-  lv_obj_set_style_bg_opa(setBtn, LV_OPA_COVER, LV_PART_MAIN);
-  lv_obj_clear_flag(setBtn, LV_OBJ_FLAG_SCROLLABLE);
-  lv_obj_add_flag(setBtn, LV_OBJ_FLAG_CLICKABLE);
-  lv_obj_add_event_cb(setBtn, HaloUi::onLocSetTap, LV_EVENT_CLICKED, nullptr);
-  lv_obj_t* setMark = text(setBtn, "SET", &lv_font_montserrat_14, 0x04140C);
-  lv_obj_center(setMark);
-  lv_obj_clear_flag(setMark, LV_OBJ_FLAG_CLICKABLE);
-}
-
-void HaloUi::buildSettings3(lv_obj_t* tile) {
-  lv_obj_set_style_pad_row(tile, 4, 0);
-  buildMenu(tile, kSettings3Page);
-
-  auto makeToggle = [&](int id, const char* labelText) {
-    lv_obj_t* row = rowCard(tile, 30);
-    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
-    text(row, labelText, &lv_font_montserrat_14, kText);
-    lv_obj_t* btn = lv_obj_create(row);
-    lv_obj_set_size(btn, 88, 28);
-    lv_obj_set_style_radius(btn, 14, 0);
-    lv_obj_set_style_border_width(btn, 0, 0);
-    lv_obj_set_style_pad_all(btn, 0, 0);
-    lv_obj_set_style_shadow_width(btn, 0, 0);
-    lv_obj_clear_flag(btn, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_add_flag(btn, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_add_event_cb(btn, HaloUi::onToggleTap, LV_EVENT_CLICKED, (void*)(intptr_t)id);
-    lv_obj_t* mark = text(btn, "OFF", &lv_font_montserrat_14, kText);
-    lv_obj_center(mark);
-    lv_obj_clear_flag(mark, LV_OBJ_FLAG_CLICKABLE);
-    tglBtn_[id] = btn;
-    tglLabel_[id] = mark;
-  };
-  makeToggle(TglAsc, "CO2 AUTO-CAL");
-  makeToggle(TglBle, "BLE BROADCAST");
-  makeToggle(TglBlink, "STARTUP BLINK");
-
-  // Page-cycle interval stepper, weather refresh, and hold-to-reboot.
-  lv_obj_t* action = rowCard(tile, 30);
-  lv_obj_set_flex_flow(action, LV_FLEX_FLOW_ROW);
-  lv_obj_set_flex_align(action, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-  lv_obj_set_style_pad_column(action, 6, 0);
-  lv_obj_clear_flag(action, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
-  text(action, "CYCLE", &lv_font_montserrat_12, kMuted);
-  auto smallBtn = [&](const char* labelText, void (*cb)(lv_event_t*),
-                      lv_event_code_t code, intptr_t arg, int w) -> lv_obj_t* {
-    lv_obj_t* b = lv_obj_create(action);
-    lv_obj_set_size(b, w, 28);
-    lv_obj_set_style_radius(b, 15, 0);
+  // Weather refresh and hold-to-reboot.
+  lv_obj_t* actions = settingBlock(tile, "ACTIONS");
+  lv_obj_t* actionRow = lv_obj_create(actions);
+  lv_obj_set_width(actionRow, lv_pct(100));
+  lv_obj_set_height(actionRow, 52);
+  lv_obj_set_style_bg_opa(actionRow, LV_OPA_TRANSP, 0);
+  lv_obj_set_style_border_width(actionRow, 0, 0);
+  lv_obj_set_style_pad_all(actionRow, 0, 0);
+  lv_obj_set_flex_flow(actionRow, LV_FLEX_FLOW_ROW);
+  lv_obj_set_flex_align(actionRow, LV_FLEX_ALIGN_SPACE_EVENLY, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_clear_flag(actionRow, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+  auto smallBtn = [&](const char* labelText, void (*cb)(lv_event_t*), lv_event_code_t code,
+                      intptr_t arg, int w) -> lv_obj_t* {
+    lv_obj_t* b = lv_obj_create(actionRow);
+    lv_obj_set_size(b, w, 52);
+    lv_obj_set_style_radius(b, 14, 0);
     lv_obj_set_style_border_width(b, 0, 0);
     lv_obj_set_style_pad_all(b, 0, 0);
     lv_obj_set_style_shadow_width(b, 0, 0);
@@ -722,18 +788,13 @@ void HaloUi::buildSettings3(lv_obj_t* tile) {
     lv_obj_clear_flag(b, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(b, cb, code, (void*)arg);
-    lv_obj_t* m = text(b, labelText, &lv_font_montserrat_14, kText);
+    lv_obj_t* m = text(b, labelText, &lv_font_montserrat_18, kText);
     lv_obj_center(m);
     lv_obj_clear_flag(m, LV_OBJ_FLAG_CLICKABLE);
     return b;
   };
-  smallBtn("-", HaloUi::onCycleStep, LV_EVENT_CLICKED, -1, 34);
-  cycleVal_ = text(action, "--s", &lv_font_montserrat_14, kText);
-  lv_obj_set_width(cycleVal_, 56);
-  lv_obj_set_style_text_align(cycleVal_, LV_TEXT_ALIGN_CENTER, 0);
-  smallBtn("+", HaloUi::onCycleStep, LV_EVENT_CLICKED, 1, 34);
   smallBtn("REFRESH", HaloUi::onWeatherRefreshTap, LV_EVENT_CLICKED, 0, 84);
-  smallBtn("REBOOT", HaloUi::onRebootHold, LV_EVENT_LONG_PRESSED, 0, 78);
+  smallBtn("REBOOT", HaloUi::onRebootHold, LV_EVENT_LONG_PRESSED, 0, 84);
 }
 
 void HaloUi::toggleSetting(ToggleId id) {
@@ -775,6 +836,8 @@ void HaloUi::updateToggles() {
     snprintf(buf, sizeof(buf), "%us", cfg.pageIntervalS);
     lv_label_set_text(cycleVal_, buf);
   }
+  if (ringEffectVal_ != nullptr) lv_label_set_text(ringEffectVal_, ring().effectName());
+  if (unitVal_ != nullptr) lv_label_set_text(unitVal_, cfg.tempUnitName());
 }
 
 void HaloUi::stepCycle(int dir) {
@@ -830,6 +893,29 @@ void HaloUi::onCycleStep(lv_event_t* e) {
   ui().stepCycle((int)(intptr_t)lv_event_get_user_data(e));
 }
 
+void HaloUi::onEffectStep(lv_event_t* e) {
+  if (touchDragged()) return;
+  static const char* names[] = {"None", "Pulse", "Rainbow", "Scan", "Twinkle", "Color Wipe"};
+  int i = 0;
+  while (i < 5 && strcmp(ring().effectName(), names[i]) != 0) i++;
+  ring().setEffect(names[(i + (int)(intptr_t)lv_event_get_user_data(e) + 6) % 6]);
+  ui().updateToggles();
+  evlog("SETTING ring effect %s", ring().effectName());
+  network().publishTelemetry();
+}
+
+void HaloUi::onUnitStep(lv_event_t* e) {
+  if (touchDragged()) return;
+  Settings& cfg = settings();
+  int next = ((int)cfg.tempUnit + (int)(intptr_t)lv_event_get_user_data(e)) % 3;
+  if (next < 0) next += 3;
+  cfg.tempUnit = (TempUnit)next;
+  cfg.save();
+  ui().updateToggles();
+  evlog("SETTING temp unit %s", cfg.tempUnitName());
+  network().publishTelemetry();
+}
+
 void HaloUi::onWeatherRefreshTap(lv_event_t* e) {
   if (touchDragged()) return;
   weather().requestRefresh();
@@ -864,6 +950,17 @@ void HaloUi::applyBrightness(int pct, bool persist) {
   }
 }
 
+void HaloUi::applyRingBrightness(int pct) {
+  if (pct < 0) pct = 0;
+  if (pct > 100) pct = 100;
+  ring().setBrightness((uint8_t)((pct * 255) / 100));
+  if (ringBrightPct_ != nullptr) {
+    char buf[8];
+    snprintf(buf, sizeof(buf), "%d%%", pct);
+    lv_label_set_text(ringBrightPct_, buf);
+  }
+}
+
 void HaloUi::savePortalCreds() {
   Settings& cfg = settings();
   const char* u = portalUserTa_ != nullptr ? lv_textarea_get_text(portalUserTa_) : "";
@@ -889,6 +986,11 @@ void HaloUi::onBrightChange(lv_event_t* e) {
 void HaloUi::onBrightRelease(lv_event_t* e) {
   lv_obj_t* slider = lv_event_get_target(e);
   ui().applyBrightness((int)lv_slider_get_value(slider), true);
+}
+
+void HaloUi::onRingBrightChange(lv_event_t* e) {
+  lv_obj_t* slider = lv_event_get_target(e);
+  ui().applyRingBrightness((int)lv_slider_get_value(slider));
 }
 
 void HaloUi::onTaFocus(lv_event_t* e) {
@@ -1080,6 +1182,15 @@ void HaloUi::refresh(const UiStatus& status) {
       char buf[8];
       snprintf(buf, sizeof(buf), "%d%%", pct);
       lv_label_set_text(brightPct_, buf);
+    }
+  }
+  if (ringBrightSlider_ != nullptr && !lv_obj_has_state(ringBrightSlider_, LV_STATE_PRESSED)) {
+    int pct = (int)(((uint32_t)ring().brightness() * 100) / 255);
+    lv_slider_set_value(ringBrightSlider_, pct, LV_ANIM_OFF);
+    if (ringBrightPct_ != nullptr) {
+      char buf[8];
+      snprintf(buf, sizeof(buf), "%d%%", pct);
+      lv_label_set_text(ringBrightPct_, buf);
     }
   }
   if (portalStatus_ != nullptr) {

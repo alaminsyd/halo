@@ -67,6 +67,7 @@ void Settings::setTempUnitName(const char* name) {
 void Settings::load() {
   defaults();
   if (!g_prefs.begin("halo", true)) return;
+  g_prefs.getString("dname", deviceName, sizeof(deviceName));
   g_prefs.getString("ssid", wifiSsid, sizeof(wifiSsid));
   g_prefs.getString("pass", wifiPass, sizeof(wifiPass));
   g_prefs.getString("mhost", mqttHost, sizeof(mqttHost));
@@ -114,6 +115,7 @@ void Settings::load() {
 
 void Settings::save() const {
   if (!g_prefs.begin("halo", false)) return;
+  g_prefs.putString("dname", deviceName);
   g_prefs.putString("ssid", wifiSsid);
   g_prefs.putString("pass", wifiPass);
   g_prefs.putString("mhost", mqttHost);

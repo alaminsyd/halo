@@ -6,6 +6,7 @@
 enum TempUnit : uint8_t { TEMP_F = 0, TEMP_C = 1, TEMP_K = 2 };
 
 struct Settings {
+  char deviceName[48];    // HA discovery name; empty = "Halo Air Quality Sensor"
   char wifiSsid[33];
   char wifiPass[65];
   char mqttHost[64];

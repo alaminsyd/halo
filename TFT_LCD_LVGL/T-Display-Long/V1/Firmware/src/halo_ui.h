@@ -35,12 +35,15 @@ class HaloUi {
  private:
   void buildMenu(lv_obj_t* tile, int slot);
   void buildWeather(lv_obj_t* tile);
+  void buildDetail(lv_obj_t* tile);
+  void openWeatherDetail(int day);
   void buildAir(lv_obj_t* tile);
   void buildGases(lv_obj_t* tile);
   void buildDevice(lv_obj_t* tile);
   void buildSettings(lv_obj_t* tile);
   void buildSettings2(lv_obj_t* tile);
   void buildSettings3(lv_obj_t* tile);
+  void buildSettings4(lv_obj_t* tile);
   void refresh(const UiStatus& status);
   void refreshClock(const UiStatus& status);
   void updateDots();
@@ -60,17 +63,21 @@ class HaloUi {
   void setLocationFromDevice();
   void toggleRing();
   void applyBrightness(int pct, bool persist);
+  void applyRingBrightness(int pct);
   void savePortalCreds();
   static void onUnitTap(lv_event_t* e);
   static void onRingTap(lv_event_t* e);
   static void onBrightChange(lv_event_t* e);
   static void onBrightRelease(lv_event_t* e);
+  static void onRingBrightChange(lv_event_t* e);
   static void onTaFocus(lv_event_t* e);
   static void onKbReady(lv_event_t* e);
   static void onSavePortalTap(lv_event_t* e);
   static void onToggleTap(lv_event_t* e);
   static void onLocSetTap(lv_event_t* e);
   static void onCycleStep(lv_event_t* e);
+  static void onEffectStep(lv_event_t* e);
+  static void onUnitStep(lv_event_t* e);
   static void onWeatherRefreshTap(lv_event_t* e);
   static void onRebootHold(lv_event_t* e);
   static void onTileTap(lv_event_t* e);
@@ -79,14 +86,16 @@ class HaloUi {
 
   lv_obj_t* tv_ = nullptr;
   // Page order, left to right. Air stays the home page.
-  static constexpr int kPages = 7;
+  static constexpr int kPages = 9;
   static constexpr int kWeatherPage = 0;
-  static constexpr int kAirPage = 1;
-  static constexpr int kGasPage = 2;
-  static constexpr int kDevicePage = 3;
-  static constexpr int kSettingsPage = 4;
-  static constexpr int kSettings2Page = 5;
-  static constexpr int kSettings3Page = 6;
+  static constexpr int kDetailPage = 1;
+  static constexpr int kAirPage = 2;
+  static constexpr int kGasPage = 3;
+  static constexpr int kDevicePage = 4;
+  static constexpr int kSettingsPage = 5;
+  static constexpr int kSettings2Page = 6;
+  static constexpr int kSettings3Page = 7;
+  static constexpr int kSettings4Page = 8;
   lv_obj_t* tiles_[kPages] = {};
   lv_obj_t* dots_[kPages] = {};
   WeatherPage weatherPage_;
@@ -130,6 +139,10 @@ class HaloUi {
   lv_obj_t* ringBtnLabel_ = nullptr;
   lv_obj_t* brightSlider_ = nullptr;
   lv_obj_t* brightPct_ = nullptr;
+  lv_obj_t* ringBrightSlider_ = nullptr;
+  lv_obj_t* ringBrightPct_ = nullptr;
+  lv_obj_t* ringEffectVal_ = nullptr;
+  lv_obj_t* unitVal_ = nullptr;
   lv_obj_t* portalUserTa_ = nullptr;
   lv_obj_t* portalPassTa_ = nullptr;
   lv_obj_t* portalStatus_ = nullptr;

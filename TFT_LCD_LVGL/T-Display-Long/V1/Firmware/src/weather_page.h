@@ -10,11 +10,16 @@
 // The weather screen: current conditions in a tinted hero card, three small
 // stats, sunrise and sunset, then the next five days with temperature range
 // bars. 180 x 640 portrait, built from the same card style as the air page.
+// Tapping the temperature opens the detail page (hour by hour for that day);
+// tapping a forecast row opens the same page for that day.
 class WeatherPage {
  public:
   void build(lv_obj_t* tile);
+  void buildDetail(lv_obj_t* tile);
   // Cheap when nothing changed, so it can be called every second.
   void refresh(uint8_t tempUnit, bool clock24h, const char* ip);
+  void setOpenDetailCallback(void (*cb)(int day)) { openDetail_ = cb; }
+  void showDetail(int day);
 
  private:
   struct Row {
@@ -29,8 +34,19 @@ class WeatherPage {
   };
   static constexpr int kRows = kWxDays - 1;
 
+  struct Cell {
+    lv_obj_t* time = nullptr;
+    lv_obj_t* temp = nullptr;
+    lv_obj_t* rain = nullptr;
+  };
+
+  static void onHeroTap(lv_event_t* e);
+  static void onRowTap(lv_event_t* e);
+  void openDay(int day) { if (openDetail_) openDetail_(day); }
+
   void showMessage(const char* line1, const char* line2);
   void showData(const WxData& d, uint8_t unit, bool clock24h);
+  void showDetailFor(const WxData& d, uint8_t unit, bool clock24h, int day);
 
   lv_obj_t* hero_ = nullptr;
   lv_obj_t* place_ = nullptr;
@@ -47,10 +63,26 @@ class WeatherPage {
   lv_obj_t* forecast_ = nullptr;
   Row rows_[kRows];
 
+  // Detail page.
+  lv_obj_t* dTitle_ = nullptr;
+  lv_obj_t* dCond_ = nullptr;
+  lv_obj_t* dMeta_ = nullptr;
+  lv_obj_t* dSun_ = nullptr;
+  WxIcon dIcon_;
+  Cell cells_[24];
+  int shownDay_ = -1;
+
   bool built_ = false;
+  bool detailBuilt_ = false;
   uint32_t shownVersion_ = 0xFFFFFFFF;
   WxState shownState_ = WxState::Ok;
   bool shownHave_ = false;
   uint8_t shownUnit_ = 255;
   bool shownClock_ = false;
+  uint8_t detailUnit_ = 255;
+  bool detailClock_ = false;
+  int lastDetailDay_ = -2;
+
+  static WeatherPage* self_;
+  void (*openDetail_)(int day) = nullptr;
 };

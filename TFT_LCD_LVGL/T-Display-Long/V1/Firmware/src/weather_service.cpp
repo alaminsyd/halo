@@ -18,7 +18,7 @@ constexpr uint32_t kBootGraceMs = 25000;               // let Wi-Fi, MQTT and th
 // tier allows under 10,000 calls a day, and a request with more than 10 variables counts as
 // more than one, so this caps the worst case at 1,440 requests (about 1,900 weighted) a day.
 constexpr uint32_t kMinGapMs = 60000;
-constexpr uint32_t kMaxBody = 6000;
+constexpr uint32_t kMaxBody = 8192;
 constexpr const char* kForecastUrl = "http://api.open-meteo.com/v1/forecast";
 constexpr const char* kGeocodeUrl = "http://geocoding-api.open-meteo.com/v1/search";
 
@@ -155,6 +155,7 @@ bool WeatherService::fetch(float lat, float lon) {
   snprintf(head, sizeof(head),
            "%s?latitude=%.4f&longitude=%.4f"
            "&current=temperature_2m,apparent_temperature,relative_humidity_2m,is_day,weather_code,wind_speed_10m"
+           "&hourly=temperature_2m,weather_code,precipitation_probability"
            "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset"
            "&timezone=auto&forecast_days=%d&timeformat=unixtime",
            kForecastUrl, lat, lon, kWxDays);
@@ -183,6 +184,11 @@ bool WeatherService::fetch(float lat, float lon) {
   fd["precipitation_probability_max"] = true;
   fd["sunrise"] = true;
   fd["sunset"] = true;
+  JsonObject fh = filter["hourly"].to<JsonObject>();
+  fh["time"] = true;
+  fh["temperature_2m"] = true;
+  fh["weather_code"] = true;
+  fh["precipitation_probability"] = true;
 
   JsonDocument doc;
   DeserializationError err = deserializeJson(doc, body, DeserializationOption::Filter(filter));
@@ -229,8 +235,28 @@ bool WeatherService::fetch(float lat, float lon) {
     d.maxC = tmax[i] | 0.0f;
     d.minC = tmin[i] | 0.0f;
     d.rain = rain[i].is<int>() ? (int8_t)rain[i].as<int>() : (int8_t)-1;
+    if (!rise.isNull() && !rise[i].isNull()) d.rise = rise[i] | 0u;
+    if (!set.isNull() && !set[i].isNull()) d.set = set[i] | 0u;
   }
   next.days = n;
+
+  JsonObjectConst hourly = doc["hourly"];
+  if (!hourly.isNull()) {
+    JsonArrayConst ht = hourly["time"];
+    JsonArrayConst htemp = hourly["temperature_2m"];
+    JsonArrayConst hcode = hourly["weather_code"];
+    JsonArrayConst hrain = hourly["precipitation_probability"];
+    int hn = ht.isNull() ? 0 : (int)ht.size();
+    if (hn > kWxHours) hn = kWxHours;
+    for (int i = 0; i < hn; i++) {
+      WxHour& h = next.hour[i];
+      h.epoch = ht[i] | 0u;
+      h.tempC = htemp[i] | 0.0f;
+      h.code = (uint8_t)(hcode[i] | 0);
+      h.rain = hrain.isNull() || hrain[i].isNull() ? (int8_t)-1 : (int8_t)(hrain[i] | 0);
+    }
+    next.hoursCount = hn;
+  }
 
   if (xSemaphoreTake(lock_, pdMS_TO_TICKS(500)) == pdTRUE) {
     data_ = next;

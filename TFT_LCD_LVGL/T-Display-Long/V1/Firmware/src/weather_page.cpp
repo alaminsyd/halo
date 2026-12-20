@@ -146,7 +146,18 @@ void placeName(const char* zone, char* out, size_t n) {
 }
 }  // namespace
 
+WeatherPage* WeatherPage::self_ = nullptr;
+
+void WeatherPage::onHeroTap(lv_event_t* e) {
+  if (self_ != nullptr) self_->openDay(0);
+}
+
+void WeatherPage::onRowTap(lv_event_t* e) {
+  if (self_ != nullptr) self_->openDay((int)(intptr_t)lv_event_get_user_data(e));
+}
+
 void WeatherPage::build(lv_obj_t* tile) {
+  self_ = this;
   hero_ = card(tile, LV_PCT(100), 206, 18, 8);
   lv_obj_set_flex_flow(hero_, LV_FLEX_FLOW_COLUMN);
   lv_obj_set_flex_align(hero_, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
@@ -162,6 +173,8 @@ void WeatherPage::build(lv_obj_t* tile) {
   icon_.create(hero_, 88);
   lv_obj_set_style_pad_top(icon_.obj(), 0, 0);
   temp_ = label(hero_, "--", &lv_font_montserrat_48, kText);
+  lv_obj_add_flag(temp_, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_add_event_cb(temp_, WeatherPage::onHeroTap, LV_EVENT_CLICKED, nullptr);
   cond_ = label(hero_, "", &lv_font_montserrat_14, kText);
   hiLo_ = label(hero_, "", &lv_font_montserrat_12, 0xC9D6EA);
   msg_ = label(hero_, "", &lv_font_montserrat_14, kText);
@@ -214,6 +227,8 @@ void WeatherPage::build(lv_obj_t* tile) {
   for (int i = 0; i < kRows; i++) {
     Row& r = rows_[i];
     r.box = plain(forecast_, 148, 44);
+    lv_obj_add_flag(r.box, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(r.box, WeatherPage::onRowTap, LV_EVENT_CLICKED, (void*)(intptr_t)(i + 1));
     lv_obj_set_pos(r.box, 0, 18 + i * 44);
     r.day = label(r.box, "---", &lv_font_montserrat_14, kText);
     lv_obj_set_pos(r.day, 2, 5);
@@ -385,6 +400,12 @@ void WeatherPage::refresh(uint8_t tempUnit, bool clock24h, const char* ip) {
   WxData d;
   if (have && svc.snapshot(d)) {
     showData(d, tempUnit, clock24h);
+    if (detailBuilt_ && shownDay_ >= 0 &&
+        (shownVersion_ != 0xFFFFFFFF || detailUnit_ != tempUnit || detailClock_ != clock24h ||
+         shownDay_ != lastDetailDay_)) {
+      showDetailFor(d, tempUnit, clock24h, shownDay_);
+      lastDetailDay_ = shownDay_;
+    }
     return;
   }
   switch (state) {
@@ -403,5 +424,137 @@ void WeatherPage::refresh(uint8_t tempUnit, bool clock24h, const char* ip) {
     default:
       showMessage("Loading weather...", "");
       break;
+  }
+}
+
+void WeatherPage::buildDetail(lv_obj_t* tile) {
+  lv_obj_set_flex_align(tile, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+
+  lv_obj_t* summary = card(tile, LV_PCT(100), 156, 16, 10);
+  lv_obj_set_flex_flow(summary, LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_flex_align(summary, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_set_style_pad_row(summary, 4, 0);
+  dTitle_ = label(summary, "TODAY", &lv_font_montserrat_18, kText);
+
+  lv_obj_t* mid = plain(summary, LV_PCT(100), 64);
+  lv_obj_set_flex_flow(mid, LV_FLEX_FLOW_ROW);
+  lv_obj_set_flex_align(mid, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_set_style_pad_column(mid, 8, 0);
+  dIcon_.create(mid, 56);
+  lv_obj_t* metaCol = plain(mid, LV_SIZE_CONTENT, 64);
+  lv_obj_set_width(metaCol, LV_SIZE_CONTENT);
+  lv_obj_set_flex_flow(metaCol, LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_flex_align(metaCol, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER);
+  lv_obj_set_style_pad_row(metaCol, 2, 0);
+  dCond_ = label(metaCol, "", &lv_font_montserrat_18, kText);
+  dMeta_ = label(metaCol, "", &lv_font_montserrat_12, 0xC9D6EA);
+  dSun_ = label(summary, "", &lv_font_montserrat_12, kMuted);
+  lv_obj_set_style_text_align(dSun_, LV_TEXT_ALIGN_CENTER, 0);
+  lv_obj_set_width(dSun_, LV_PCT(100));
+
+  lv_obj_t* grid = card(tile, LV_PCT(100), 452, 16, 8);
+  lv_obj_set_flex_flow(grid, LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_flex_align(grid, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_set_style_pad_row(grid, 4, 0);
+  int idx = 0;
+  for (int r = 0; r < 6; r++) {
+    lv_obj_t* grow = plain(grid, LV_PCT(100), 68);
+    lv_obj_set_flex_flow(grow, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(grow, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(grow, 4, 0);
+    for (int c = 0; c < 4; c++, idx++) {
+      lv_obj_t* cell = card(grow, LV_PCT(25), 68, 10, 2);
+      lv_obj_set_width(cell, LV_PCT(25));
+      lv_obj_set_flex_grow(cell, 1);
+      lv_obj_set_flex_flow(cell, LV_FLEX_FLOW_COLUMN);
+      lv_obj_set_flex_align(cell, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+      lv_obj_set_style_pad_row(cell, 1, 0);
+      Cell& cl = cells_[idx];
+      cl.time = label(cell, "--", &lv_font_montserrat_12, kMuted);
+      cl.temp = label(cell, "--", &lv_font_montserrat_18, kText);
+      cl.rain = label(cell, "", &lv_font_montserrat_12, kRainBlue);
+    }
+  }
+
+  lv_obj_t* hint = label(tile, "Swipe back for forecast", &lv_font_montserrat_12, kFaint);
+  lv_obj_set_style_text_align(hint, LV_TEXT_ALIGN_CENTER, 0);
+  detailBuilt_ = true;
+}
+
+void WeatherPage::showDetail(int day) {
+  shownDay_ = day;
+  if (!detailBuilt_) return;
+  WxData d;
+  if (weather().snapshot(d)) {
+    showDetailFor(d, settings().tempUnit, settings().clock24h, day);
+  } else {
+    lv_label_set_text(dTitle_, "WEATHER");
+    lv_label_set_text(dCond_, "Loading...");
+    lv_label_set_text(dMeta_, "");
+    lv_label_set_text(dSun_, "");
+    for (auto& cl : cells_) {
+      lv_label_set_text(cl.time, "--");
+      lv_label_set_text(cl.temp, "--");
+      lv_label_set_text(cl.rain, "");
+    }
+  }
+}
+
+void WeatherPage::showDetailFor(const WxData& d, uint8_t unit, bool clock24h, int day) {
+  if (!detailBuilt_ || day < 0 || day >= d.days) return;
+  detailUnit_ = unit;
+  detailClock_ = clock24h;
+  const WxDay& wd = d.day[day];
+  char buf[48];
+  snprintf(buf, sizeof(buf), "%s%s", dayName(wd.date, d.utcOffset), day == 0 ? "  TODAY" : "");
+  lv_label_set_text(dTitle_, buf);
+  dIcon_.set(wd.code, true);
+  lv_label_set_text(dCond_, conditionText(wd.code));
+  if (wd.rain >= 0) {
+    snprintf(buf, sizeof(buf), "H %.0f\xC2\xB0   L %.0f\xC2\xB0   Rain %d%%", convert(wd.maxC, unit),
+             convert(wd.minC, unit), (int)wd.rain);
+  } else {
+    snprintf(buf, sizeof(buf), "H %.0f\xC2\xB0   L %.0f\xC2\xB0", convert(wd.maxC, unit),
+             convert(wd.minC, unit));
+  }
+  lv_label_set_text(dMeta_, buf);
+  if (wd.rise > 0 && wd.set > 0) {
+    char up[12], down[12];
+    clockText(wd.rise, d.utcOffset, clock24h, up, sizeof(up));
+    clockText(wd.set, d.utcOffset, clock24h, down, sizeof(down));
+    snprintf(buf, sizeof(buf), "Up %s    Down %s", up, down);
+    lv_label_set_text(dSun_, buf);
+  } else {
+    lv_label_set_text(dSun_, "");
+  }
+
+  int64_t wantDay = ((int64_t)wd.date + d.utcOffset) / 86400;
+  int base = -1;
+  for (int i = 0; i < d.hoursCount; i++) {
+    if (((int64_t)d.hour[i].epoch + d.utcOffset) / 86400 == wantDay) { base = i; break; }
+  }
+  if (base < 0) base = day * 24;
+  for (int j = 0; j < 24; j++) {
+    Cell& cl = cells_[j];
+    int hi = base + j;
+    if (hi < 0 || hi >= d.hoursCount) {
+      lv_label_set_text(cl.time, "--");
+      lv_label_set_text(cl.temp, "--");
+      lv_label_set_text(cl.rain, "");
+      continue;
+    }
+    const WxHour& h = d.hour[hi];
+    char tb[8];
+    clockText(h.epoch, d.utcOffset, clock24h, tb, sizeof(tb));
+    lv_label_set_text(cl.time, tb);
+    snprintf(buf, sizeof(buf), "%.0f\xC2\xB0", convert(h.tempC, unit));
+    lv_label_set_text(cl.temp, buf);
+    lv_obj_set_style_text_color(cl.temp, hex(tempColor(h.tempC)), 0);
+    if (h.rain >= 10) {
+      snprintf(buf, sizeof(buf), "%d%%", (int)h.rain);
+      lv_label_set_text(cl.rain, buf);
+    } else {
+      lv_label_set_text(cl.rain, "");
+    }
   }
 }

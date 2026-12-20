@@ -358,7 +358,7 @@ void NetworkService::forgetWifi() {
 void NetworkService::addDevice(JsonDocument& doc) {
   JsonObject dev = doc["device"].to<JsonObject>();
   dev["identifiers"].add(deviceId_);
-  dev["name"] = "Halo Air Quality Sensor";
+  dev["name"] = settings().deviceName[0] ? settings().deviceName : "Halo Air Quality Sensor";
   dev["manufacturer"] = "HALO";
   dev["model"] = "T-Display-S3-Long";
   dev["sw_version"] = HALO_FW_VERSION;
@@ -1113,6 +1113,7 @@ void NetworkService::sendSetup() {
   page += "</div></header>";
   page += "<p class=sub>Join Wi-Fi, then point this device at your MQTT broker. Home Assistant discovery is automatic.</p>";
   page += "<form class=panel method=post action=/save><div class=split>";
+  page += "<div><label>Device name (shown in Home Assistant)</label><input name=dname value=\"" + htmlEscape(cfg.deviceName) + "\" placeholder=\"Halo Air Quality Sensor\"></div>";
   page += "<div><label>Wi-Fi name</label><input name=ssid value=\"" + htmlEscape(cfg.wifiSsid) + "\"></div>";
   page += "<div><label>Wi-Fi password</label><input name=pass type=password placeholder=unchanged autocomplete=new-password></div>";
   page += "<div><label>MQTT host</label><input name=mqtt_host value=\"" + htmlEscape(cfg.mqttHost) + "\"></div>";
@@ -1485,6 +1486,7 @@ void NetworkService::sendStatus() {
 
 void NetworkService::handleSave() {
   Settings& cfg = settings();
+  if (server_.hasArg("dname")) copyField(cfg.deviceName, sizeof(cfg.deviceName), server_.arg("dname"));
   if (server_.hasArg("ssid") && server_.arg("ssid").length() > 0) copyField(cfg.wifiSsid, sizeof(cfg.wifiSsid), server_.arg("ssid"));
   if (server_.hasArg("pass") && server_.arg("pass").length() > 0) copyField(cfg.wifiPass, sizeof(cfg.wifiPass), server_.arg("pass"));
   if (server_.hasArg("mqtt_host")) copyField(cfg.mqttHost, sizeof(cfg.mqttHost), server_.arg("mqtt_host"));

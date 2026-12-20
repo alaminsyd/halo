@@ -17,7 +17,18 @@ struct WxDay {
   float maxC;
   float minC;
   int8_t rain;    // chance of precipitation in percent, -1 when unknown
+  uint32_t rise = 0;
+  uint32_t set = 0;
 };
+
+struct WxHour {
+  uint32_t epoch = 0;
+  float tempC = 0;
+  uint8_t code = 0;
+  int8_t rain = -1;  // -1 when unknown
+};
+
+constexpr int kWxHours = kWxDays * 24;
 
 struct WxData {
   bool valid = false;
@@ -34,6 +45,8 @@ struct WxData {
   char zone[40] = "";
   int days = 0;
   WxDay day[kWxDays] = {};
+  int hoursCount = 0;
+  WxHour hour[kWxHours] = {};
 };
 
 enum class WxState : uint8_t { NoLocation, Waiting, Loading, Ok, Failed };
