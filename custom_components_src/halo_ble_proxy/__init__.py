@@ -72,7 +72,9 @@ class HaloScanner(BaseHaScanner):
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up a HALO BLE proxy entry."""
     device_id = entry.data["device_id"]
-    source = f"halo_ble_{device_id}"
+    # Scanner source = the entry title (set to a friendly name like
+    # "Halo_BLE_Bedroom"), so HA's Bluetooth page shows a readable name.
+    source = (entry.title or "").strip().replace(" ", "_") or f"halo_ble_{device_id}"
     scanner = HaloScanner(hass, source)
     scanner.async_setup()
 
@@ -118,9 +120,17 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
 
-    entry.async_on_unload(unreg)
-    entry.async_on_unload(unsub_adv)
-    entry.async_on_unload(unsub_chars)
+    # async_on_unload treats a non-None return as a coroutine to await;
+    # these unsubscribe callables return True, so wrap them to return None.
+    def _unload(fn):
+        def _cb():
+            fn()
+            return None
+        return _cb
+
+    entry.async_on_unload(_unload(unreg))
+    entry.async_on_unload(_unload(unsub_adv))
+    entry.async_on_unload(_unload(unsub_chars))
     return True
 
 
