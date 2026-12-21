@@ -24,7 +24,9 @@ void stockIngest(const char* json, size_t len) {
   filter["i"]["p"] = true;
   filter["i"]["c"] = true;
   filter["i"]["s"] = true;
-  JsonObject fs = filter["s"].to<JsonObject>();
+  // "s" is an array of objects: the filter must select element [0]'s
+  // fields, an object filter on the array itself drops every entry.
+  JsonObject fs = filter["s"][0].to<JsonObject>();
   fs["y"] = true;
   fs["n"] = true;
   fs["p"] = true;
