@@ -358,11 +358,11 @@ void HaloUi::buildBle(lv_obj_t* tile) {
   lv_obj_align(bleStatus_, LV_ALIGN_TOP_LEFT, 0, 74);
   lv_obj_t* col = lv_obj_create(tile);
   lv_obj_set_width(col, lv_pct(100));
-  lv_obj_set_height(col, 480);
-  lv_obj_align(col, LV_ALIGN_BOTTOM_LEFT, 0, 0);
+  lv_obj_set_height(col, 472);
+  lv_obj_align(col, LV_ALIGN_BOTTOM_LEFT, 0, -72);
   lv_obj_set_flex_flow(col, LV_FLEX_FLOW_COLUMN);
   lv_obj_set_flex_align(col, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-  lv_obj_set_style_pad_row(col, 4, 0);
+  lv_obj_set_style_pad_row(col, 3, 0);
   lv_obj_set_style_bg_opa(col, LV_OPA_TRANSP, 0);
   lv_obj_set_style_border_width(col, 0, 0);
   lv_obj_set_style_pad_all(col, 0, 0);
@@ -370,7 +370,8 @@ void HaloUi::buildBle(lv_obj_t* tile) {
   lv_obj_set_scroll_dir(col, LV_DIR_VER);
   for (int i = 0; i < kBleRows; i++) {
     BleRow& r = bleRows_[i];
-    r.box = card(col, 44);
+    r.box = card(col, 43);
+    lv_obj_set_style_pad_all(r.box, 4, 0);
     lv_obj_set_flex_flow(r.box, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(r.box, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_t* left = lv_obj_create(r.box);
@@ -390,27 +391,39 @@ void HaloUi::buildBle(lv_obj_t* tile) {
   bleEmpty_ = text(tile, "No devices seen yet - scanning...", &lv_font_montserrat_14, kMuted);
   lv_obj_align(bleEmpty_, LV_ALIGN_CENTER, 0, 0);
 
-  // BLE setting toggles at the bottom of the list: broadcast and proxy.
-  // (settingBlock/pillBtn are defined below buildBle, so build inline.)
+  // Fixed bottom bar: broadcast and proxy toggles side by side so the
+  // list above gets the whole screen for device rows.
+  lv_obj_t* bar = lv_obj_create(tile);
+  lv_obj_set_width(bar, lv_pct(100));
+  lv_obj_set_height(bar, 64);
+  lv_obj_align(bar, LV_ALIGN_BOTTOM_LEFT, 0, 0);
+  lv_obj_set_style_bg_opa(bar, LV_OPA_TRANSP, 0);
+  lv_obj_set_style_border_width(bar, 0, 0);
+  lv_obj_set_style_pad_all(bar, 0, 0);
+  lv_obj_set_style_pad_column(bar, 6, 0);
+  lv_obj_set_flex_flow(bar, LV_FLEX_FLOW_ROW);
+  lv_obj_set_flex_align(bar, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_clear_flag(bar, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
   auto bleToggleBlock = [&](const char* heading, int id) {
-    lv_obj_t* blk = lv_obj_create(col);
-    lv_obj_set_width(blk, lv_pct(100));
-    lv_obj_set_height(blk, LV_SIZE_CONTENT);
+    lv_obj_t* blk = lv_obj_create(bar);
+    lv_obj_set_height(blk, 64);
+    lv_obj_set_width(blk, 0);
+    lv_obj_set_flex_grow(blk, 1);
     lv_obj_set_style_bg_color(blk, hex(kCard), 0);
     lv_obj_set_style_bg_opa(blk, LV_OPA_COVER, 0);
     lv_obj_set_style_border_width(blk, 0, 0);
     lv_obj_set_style_radius(blk, 14, 0);
-    lv_obj_set_style_pad_all(blk, 6, 0);
+    lv_obj_set_style_pad_all(blk, 5, 0);
     lv_obj_set_style_shadow_width(blk, 0, 0);
     lv_obj_set_flex_flow(blk, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_flex_align(blk, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_row(blk, 6, 0);
+    lv_obj_set_flex_align(blk, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_row(blk, 2, 0);
     lv_obj_clear_flag(blk, LV_OBJ_FLAG_SCROLLABLE);
     text(blk, heading, &lv_font_montserrat_12, kMuted);
     lv_obj_t* btn = lv_obj_create(blk);
     lv_obj_set_width(btn, lv_pct(100));
-    lv_obj_set_height(btn, 36);
-    lv_obj_set_style_radius(btn, 14, 0);
+    lv_obj_set_height(btn, 34);
+    lv_obj_set_style_radius(btn, 12, 0);
     lv_obj_set_style_border_width(btn, 0, 0);
     lv_obj_set_style_pad_all(btn, 0, 0);
     lv_obj_set_style_shadow_width(btn, 0, 0);
@@ -425,8 +438,8 @@ void HaloUi::buildBle(lv_obj_t* tile) {
     tglBtn_[id] = btn;
     tglLabel_[id] = lbl;
   };
-  bleToggleBlock("BLE BROADCAST", TglBle);
-  bleToggleBlock("BLE PROXY", TglBleProxy);
+  bleToggleBlock("BROADCAST", TglBle);
+  bleToggleBlock("PROXY", TglBleProxy);
 }
 
 void HaloUi::refreshBle() {
