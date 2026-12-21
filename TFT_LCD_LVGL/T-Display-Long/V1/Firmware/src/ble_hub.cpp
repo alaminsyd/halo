@@ -378,10 +378,10 @@ void BleHub::publishAdvSnapshot() {
   JsonDocument doc;
   doc["id"] = network().deviceId();
   JsonArray devs = doc["devs"].to<JsonArray>();
-  // MQTT buffer is 2048 B: cap the snapshot at 12 devices (~1.4 KB)
-  // so units with 16 near devices do not overflow the publish.
-  int maxSlots = g_slotCount < 12 ? g_slotCount : 12;
-  for (int i = 0; i < maxSlots; i++) {
+  // MQTT buffer is 2048 B: fill the snapshot up to a safe budget instead of
+  // a fixed device count, so units with many/long device entries never
+  // overflow the publish (an over-buffer publish is dropped silently).
+  for (int i = 0; i < g_slotCount; i++) {
     JsonObject d = devs.add<JsonObject>();
     d["m"] = g_slots[i].mac;
     // BLE names can carry high bytes; HA's MQTT client drops payloads that
@@ -398,11 +398,22 @@ void BleHub::publishAdvSnapshot() {
     char hex[100];
     toHex(g_slots[i].raw, g_slots[i].rawLen, hex, sizeof(hex));
     d["raw"] = hex;
+    if (measureJson(doc) > 1750) {
+      g_slots[i].mac[0] = g_slots[i].mac[0];  // no-op (keep compiler quiet)
+      // drop this entry and stop adding
+      JsonArray a = devs;
+      if (a.size() > 0) a.remove(a.size() - 1);
+      break;
+    }
   }
   char topic[64];
   snprintf(topic, sizeof(topic), "%s/ble", network().root());
   size_t n = serializeJson(doc, body, sizeof(body));
-  if (n > 0 && n < sizeof(body)) network().publishBle(topic, body);
+  if (n > 0 && n < sizeof(body)) {
+    if (!network().publishBle(topic, body)) evlog("BLE snapshot publish failed len=%u", (unsigned)n);
+  } else {
+    evlog("BLE snapshot too big n=%u cap=%u", (unsigned)n, (unsigned)sizeof(body));
+  }
 }
 
 void BleHub::gattStep() {
