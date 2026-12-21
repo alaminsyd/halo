@@ -42,6 +42,7 @@ class NetworkService {
   void stopAp();
   void onStaReady();
   void wifiBeginSlot(uint8_t slot);
+  int nextAutoSlot(uint8_t current) const;
   void doWifiScan();
   void publishWifi();
   void connectMqtt();

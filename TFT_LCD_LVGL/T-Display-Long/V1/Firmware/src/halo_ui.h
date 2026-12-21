@@ -74,7 +74,6 @@ class HaloUi {
   void toggleRing();
   void applyBrightness(int pct, bool persist);
   void applyRingBrightness(int pct);
-  void savePortalCreds();
   static void onUnitTap(lv_event_t* e);
   static void onRingTap(lv_event_t* e);
   static void onBrightChange(lv_event_t* e);
@@ -82,10 +81,6 @@ class HaloUi {
   static void onRingBrightChange(lv_event_t* e);
   static void onTaFocus(lv_event_t* e);
   static void onKbReady(lv_event_t* e);
-  static void onSavePortalTap(lv_event_t* e);
-  static void onSaveWifiTap(lv_event_t* e);
-  static void onSaveHomeWifiTap(lv_event_t* e);
-  static void onSaveHotspotTap(lv_event_t* e);
   static void onWifiModeTap(lv_event_t* e);
   static void onToggleTap(lv_event_t* e);
   static void onLocSetTap(lv_event_t* e);
@@ -178,13 +173,7 @@ class HaloUi {
   lv_obj_t* bleEmpty_ = nullptr;
   lv_obj_t* connSsid_ = nullptr;
   lv_obj_t* connIp_ = nullptr;
-  lv_obj_t* wifiSsidTa_ = nullptr;
-  lv_obj_t* wifiPassTa_ = nullptr;
-  lv_obj_t* wifiSsid2Ta_ = nullptr;
-  lv_obj_t* wifiPass2Ta_ = nullptr;
   lv_obj_t* wifiModeLbl_ = nullptr;
-  lv_obj_t* portalUserTa_ = nullptr;
-  lv_obj_t* portalPassTa_ = nullptr;
   lv_obj_t* portalStatus_ = nullptr;
   lv_obj_t* kb_ = nullptr;
   lv_obj_t* tglBtn_[7] = {};

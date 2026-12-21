@@ -389,8 +389,11 @@ bool NetworkService::publish(const char* topic, const char* payload, bool retain
   return mqtt_.publish(topic, payload, retain);
 }
 
-// Two Wi-Fi slots: slot 0 = wifiSsid2 (preferred, e.g. hotel), slot 1 =
-// wifiSsid (fallback). With only wifiSsid set, slot 0 is that network.
+// Three pre-saved networks: slot 0 = home Wi-Fi (wifiSsid2/pass2),
+// slot 1 = mobile hotspot (wifiSsid/pass), slot 2 = hotel Wi-Fi
+// (wifiSsid3/pass3, office builds only). With only wifiSsid set, slot 0
+// is that network. wifiMode: 0 = auto, 1 = home only (slot 0),
+// 2 = hotspot only (slot 1), 3 = hotel only (slot 2).
 void NetworkService::applyWifiMode() {
   settings().save();
   wifiLocked_ = false;
@@ -400,15 +403,48 @@ void NetworkService::applyWifiMode() {
   wifiBeginSlot(0);  // wifiBeginSlot maps the slot according to the mode
 }
 
+int NetworkService::nextAutoSlot(uint8_t current) const {
+  // AUTO order: home, then (office) hotel, then mobile hotspot as the
+  // default last resort. Slots with no saved SSID are skipped.
+  const uint8_t chain[] =
+#if defined(HALO_HOME_BUILD)
+      {0, 1};
+#else
+      {0, 2, 1};
+#endif
+  const Settings& c = settings();
+  auto configured = [&c](uint8_t s) -> bool {
+    if (s == 0) return c.wifiSsid2[0] != 0 || c.wifiSsid[0] != 0;
+    if (s == 1) return c.wifiSsid[0] != 0;
+    return c.wifiSsid3[0] != 0;
+  };
+  for (size_t i = 0; i < sizeof(chain) / sizeof(chain[0]); i++) {
+    if (chain[i] == current) {
+      for (size_t j = i + 1; j < sizeof(chain) / sizeof(chain[0]); j++) {
+        if (configured(chain[j])) return chain[j];
+      }
+      return -1;
+    }
+  }
+  return -1;
+}
+
 void NetworkService::wifiBeginSlot(uint8_t slot) {
   const Settings& c = settings();
-  // wifiMode: 0 = auto, 1 = hotel only (slot 0), 2 = hotspot only (slot 1)
   if (c.wifiMode == 1) slot = 0;
   else if (c.wifiMode == 2) slot = 1;
-  bool pref = (slot == 0 && c.wifiSsid2[0]);
-  const char* ssid = pref ? c.wifiSsid2 : c.wifiSsid;
-  const char* pass = pref ? c.wifiPass2 : c.wifiPass;
-  if (ssid[0] == 0) { ssid = c.wifiSsid; pass = c.wifiPass; }
+  else if (c.wifiMode == 3) slot = 2;
+  const char* ssid = nullptr;
+  const char* pass = nullptr;
+  bool pref = false;
+  if (slot == 0 && c.wifiSsid2[0]) {
+    ssid = c.wifiSsid2; pass = c.wifiPass2; pref = true;
+  } else if (slot == 2 && c.wifiSsid3[0]) {
+    ssid = c.wifiSsid3; pass = c.wifiPass3; pref = true;
+  } else {
+    ssid = c.wifiSsid; pass = c.wifiPass;
+  }
+  if (ssid == nullptr || ssid[0] == 0) { ssid = c.wifiSsid; pass = c.wifiPass; }
   wifiSlot_ = slot;
   wifiTryAtMs_ = millis();
   evlog("WIFI try slot=%u ssid=%s%s", (unsigned)slot, ssid, pref ? " (preferred)" : "");
@@ -1129,6 +1165,18 @@ void NetworkService::handleCmd(const char* cmd, const char* body) {
     save = true;
   } else if (strcmp(cmd, "text/wifi2_pass") == 0) {
     copyField(cfg.wifiPass2, sizeof(cfg.wifiPass2), body);
+    save = true;
+  } else if (strcmp(cmd, "text/wifi3_ssid") == 0) {
+    copyField(cfg.wifiSsid3, sizeof(cfg.wifiSsid3), body);
+    save = true;
+  } else if (strcmp(cmd, "text/wifi3_pass") == 0) {
+    copyField(cfg.wifiPass3, sizeof(cfg.wifiPass3), body);
+    save = true;
+  } else if (strcmp(cmd, "text/portal_user") == 0) {
+    copyField(cfg.portalUser, sizeof(cfg.portalUser), body);
+    save = true;
+  } else if (strcmp(cmd, "text/portal_pass") == 0) {
+    copyField(cfg.portalPass, sizeof(cfg.portalPass), body);
     save = true;
   } else if (strcmp(cmd, "wifi/scan") == 0) {
     wifiScanRequest_ = true;
@@ -1961,18 +2009,21 @@ void NetworkService::loop() {
     wl_status_t st = WiFi.status();
     bool joining = st == WL_IDLE_STATUS || st == WL_SCAN_COMPLETED;
     const Settings& wc = settings();
-    bool haveAny = wc.wifiSsid[0] || wc.wifiSsid2[0];
+    bool haveAny = wc.wifiSsid[0] || wc.wifiSsid2[0] || wc.wifiSsid3[0];
     if (haveAny && wifiDownSince_ == 0) wifiDownSince_ = millis();
     if (!haveAny) {
       startAp();
     } else if (!joining && millis() - wifiTryAtMs_ > 20000) {
-      // 20 s per attempt. Preferred slot gets one try; then fall back to
-      // wifiSsid and stay there until reboot / wifi/apply.
-      bool haveTwo = wc.wifiSsid2[0] && wc.wifiSsid[0];
+      // 20 s per attempt. In AUTO, advance along the chain (home, hotel,
+      // then hotspot); once the hotspot is reached, stay there until
+      // reboot / wifi/apply. Forced modes retry their own slot.
       uint8_t next = wifiSlot_;
-      if (haveTwo && !wifiLocked_ && wc.wifiMode == 0) {
-        next = wifiSlot_ == 0 ? 1 : 0;
-        if (next == 1) wifiLocked_ = true;
+      if (wc.wifiMode == 0 && !wifiLocked_) {
+        int nxt = nextAutoSlot(wifiSlot_);
+        if (nxt >= 0) {
+          next = (uint8_t)nxt;
+          if (next == 1) wifiLocked_ = true;
+        }
       }
       wifiBeginSlot(next);
     }
@@ -2057,13 +2108,16 @@ void NetworkService::loop() {
   if (wifiConnected() && mqttConfigured()) {
     if (mqtt_.connected()) {
       wifiNoMqttSince_ = 0;
-    } else if (settings().wifiMode == 0 && !wifiLocked_ && settings().wifiSsid2[0] && settings().wifiSsid[0] && wifiSlot_ == 0) {
-      if (wifiNoMqttSince_ == 0) wifiNoMqttSince_ = millis();
-      else if (millis() - wifiNoMqttSince_ > 60000UL) {
-        evlog("WIFI no broker 60s on preferred, falling back");
-        wifiLocked_ = true;
-        wifiNoMqttSince_ = 0;
-        wifiBeginSlot(1);
+    } else if (settings().wifiMode == 0 && !wifiLocked_) {
+      int nxt = nextAutoSlot(wifiSlot_);
+      if (nxt >= 0) {
+        if (wifiNoMqttSince_ == 0) wifiNoMqttSince_ = millis();
+        else if (millis() - wifiNoMqttSince_ > 60000UL) {
+          evlog("WIFI no broker 60s on slot %u, advancing to slot %d", (unsigned)wifiSlot_, nxt);
+          wifiLocked_ = (nxt == 1);
+          wifiNoMqttSince_ = 0;
+          wifiBeginSlot((uint8_t)nxt);
+        }
       }
     }
   } else {
