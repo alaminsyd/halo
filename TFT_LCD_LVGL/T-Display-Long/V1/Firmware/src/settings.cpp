@@ -24,6 +24,8 @@ Settings& settings() { return g_settings; }
 void Settings::defaults() {
   memset(this, 0, sizeof(*this));
   mqttPort = 1883;
+  copyStr(mqttHost, sizeof(mqttHost), "192.168.1.207");
+  remoteMqttPort = 8883;
   copyStr(tz, sizeof(tz), "PST8PDT,M3.2.0,M11.1.0");
   tempUnit = TEMP_F;
   clock24h = false;
@@ -85,6 +87,10 @@ void Settings::load() {
   mqttPort = g_prefs.getUShort("mport", mqttPort);
   g_prefs.getString("muser", mqttUser, sizeof(mqttUser));
   g_prefs.getString("mpass", mqttPass, sizeof(mqttPass));
+  g_prefs.getString("rhost", remoteMqttHost, sizeof(remoteMqttHost));
+  remoteMqttPort = g_prefs.getUShort("rport", remoteMqttPort);
+  g_prefs.getString("ruser", remoteMqttUser, sizeof(remoteMqttUser));
+  g_prefs.getString("rpass", remoteMqttPass, sizeof(remoteMqttPass));
   g_prefs.getString("tz", tz, sizeof(tz));
   tempUnit = g_prefs.getUChar("unit", tempUnit);
   clock24h = g_prefs.getBool("clk24", clock24h);
@@ -123,6 +129,28 @@ void Settings::load() {
   g_prefs.end();
   if (tz[0] == 0) copyStr(tz, sizeof(tz), "PST8PDT,M3.2.0,M11.1.0");
   if (mqttPort == 0) mqttPort = 1883;
+  if (remoteMqttPort == 0) remoteMqttPort = 8883;
+  // One-time migration for units provisioned before the split: their only
+  // saved broker was the remote one (port 8883). Move it into the remote
+  // fields and point the local fields at the LAN broker, keeping the
+  // saved login (proven to work against the LAN broker too).
+  if (remoteMqttHost[0] == 0 && mqttHost[0] != 0 && mqttPort == 8883) {
+    copyStr(remoteMqttHost, sizeof(remoteMqttHost), mqttHost);
+    remoteMqttPort = mqttPort;
+    copyStr(remoteMqttUser, sizeof(remoteMqttUser), mqttUser);
+    copyStr(remoteMqttPass, sizeof(remoteMqttPass), mqttPass);
+    copyStr(mqttHost, sizeof(mqttHost), "192.168.1.207");
+    mqttPort = 1883;
+    if (g_prefs.begin("halo", false)) {
+      g_prefs.putString("rhost", remoteMqttHost);
+      g_prefs.putUShort("rport", remoteMqttPort);
+      g_prefs.putString("ruser", remoteMqttUser);
+      g_prefs.putString("rpass", remoteMqttPass);
+      g_prefs.putString("mhost", mqttHost);
+      g_prefs.putUShort("mport", mqttPort);
+      g_prefs.end();
+    }
+  }
 }
 
 void Settings::save() const {
@@ -141,6 +169,10 @@ void Settings::save() const {
   g_prefs.putUShort("mport", mqttPort);
   g_prefs.putString("muser", mqttUser);
   g_prefs.putString("mpass", mqttPass);
+  g_prefs.putString("rhost", remoteMqttHost);
+  g_prefs.putUShort("rport", remoteMqttPort);
+  g_prefs.putString("ruser", remoteMqttUser);
+  g_prefs.putString("rpass", remoteMqttPass);
   g_prefs.putString("tz", tz);
   g_prefs.putUChar("unit", tempUnit);
   g_prefs.putBool("clk24", clock24h);

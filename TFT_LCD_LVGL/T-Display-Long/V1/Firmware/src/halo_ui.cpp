@@ -264,6 +264,7 @@ void HaloUi::begin() {
   buildSettings4(tiles_[kSettings4Page]);
   buildSettings5(tiles_[kSettings5Page]);
   buildCustomOverlay();
+  buildRemoteOverlay();
   updateToggles();
   lv_obj_set_tile_id(tv_, kAirPage, 0, LV_ANIM_OFF);
 
@@ -1099,6 +1100,25 @@ void HaloUi::buildSettings5(lv_obj_t* tile) {
     wifiPills_[4] = b;
     wifiPillLbl_[4] = m;
   }
+  // REMOTE SERVER opens its settings overlay (server IP/hostname, port,
+  // user, password) -- used by every network except home Wi-Fi.
+  {
+    lv_obj_t* b = lv_obj_create(modeBlock);
+    lv_obj_set_width(b, lv_pct(100));
+    lv_obj_set_height(b, 42);
+    lv_obj_set_style_radius(b, 12, 0);
+    lv_obj_set_style_border_width(b, 0, 0);
+    lv_obj_set_style_pad_all(b, 0, 0);
+    lv_obj_set_style_shadow_width(b, 0, 0);
+    lv_obj_set_style_bg_color(b, hex(0x2C3544), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(b, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_clear_flag(b, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(b, HaloUi::onRemoteOpen, LV_EVENT_CLICKED, nullptr);
+    lv_obj_t* m = text(b, "REMOTE SERVER >", &lv_font_montserrat_16, kText);
+    lv_obj_center(m);
+    lv_obj_clear_flag(m, LV_OBJ_FLAG_CLICKABLE);
+  }
   wifiStatusLbl_ = text(tile, "", &lv_font_montserrat_12, kMuted);
   lv_obj_set_width(wifiStatusLbl_, lv_pct(100));
   lv_obj_set_style_text_align(wifiStatusLbl_, LV_TEXT_ALIGN_CENTER, 0);
@@ -1193,6 +1213,137 @@ void HaloUi::buildCustomOverlay() {
   lv_obj_set_width(st, lv_pct(100));
   lv_obj_set_style_text_align(st, LV_TEXT_ALIGN_CENTER, 0);
 }
+void HaloUi::buildRemoteOverlay() {
+  // REMOTE MQTT SERVER settings: overlay on top of the Wi-Fi page, like
+  // CUSTOM NETWORK. Only the non-home networks use these credentials;
+  // home Wi-Fi always talks direct to the LAN broker.
+  remoteOverlay_ = lv_obj_create(lv_layer_top());
+  lv_obj_set_size(remoteOverlay_, HALO_LCD_W, HALO_LCD_H);
+  lv_obj_align(remoteOverlay_, LV_ALIGN_TOP_LEFT, 0, 0);
+  lv_obj_set_style_bg_color(remoteOverlay_, hex(0x000000), 0);
+  lv_obj_set_style_bg_opa(remoteOverlay_, LV_OPA_COVER, 0);
+  lv_obj_set_style_border_width(remoteOverlay_, 0, 0);
+  lv_obj_set_style_pad_left(remoteOverlay_, 8, 0);
+  lv_obj_set_style_pad_right(remoteOverlay_, 8, 0);
+  lv_obj_set_style_pad_top(remoteOverlay_, 8, 0);
+  lv_obj_set_style_pad_bottom(remoteOverlay_, 14, 0);
+  lv_obj_set_style_pad_row(remoteOverlay_, 6, 0);
+  lv_obj_set_flex_flow(remoteOverlay_, LV_FLEX_FLOW_COLUMN);
+  lv_obj_add_flag(remoteOverlay_, LV_OBJ_FLAG_HIDDEN);
+
+  auto fullTa = [&](lv_obj_t* parent, const char* placeholder, bool password, int maxLen) -> lv_obj_t* {
+    lv_obj_t* ta = lv_textarea_create(parent);
+    lv_obj_set_width(ta, lv_pct(100));
+    lv_obj_set_height(ta, 42);
+    lv_textarea_set_placeholder_text(ta, placeholder);
+    lv_textarea_set_max_length(ta, maxLen);
+    lv_textarea_set_one_line(ta, true);
+    lv_textarea_set_password_mode(ta, password);
+    lv_obj_set_style_text_font(ta, &lv_font_montserrat_14, 0);
+    lv_obj_set_style_text_color(ta, hex(kText), 0);
+    lv_obj_set_style_bg_color(ta, hex(0x0B1018), 0);
+    lv_obj_set_style_bg_opa(ta, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(ta, 1, 0);
+    lv_obj_set_style_border_color(ta, hex(0x2C3544), 0);
+    lv_obj_add_event_cb(ta, HaloUi::onTaFocus, LV_EVENT_FOCUSED, nullptr);
+    return ta;
+  };
+  auto greenPill = [&](lv_obj_t* parent, const char* labelText, void (*cb)(lv_event_t*),
+                       lv_event_code_t code) -> lv_obj_t* {
+    lv_obj_t* b = lv_obj_create(parent);
+    lv_obj_set_width(b, lv_pct(100));
+    lv_obj_set_height(b, 42);
+    lv_obj_set_style_radius(b, 14, 0);
+    lv_obj_set_style_border_width(b, 0, 0);
+    lv_obj_set_style_pad_all(b, 0, 0);
+    lv_obj_set_style_shadow_width(b, 0, 0);
+    lv_obj_set_style_bg_color(b, hex(kGood), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(b, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_clear_flag(b, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(b, cb, code, nullptr);
+    lv_obj_t* m = text(b, labelText, &lv_font_montserrat_18, 0x04140C);
+    lv_obj_center(m);
+    lv_obj_clear_flag(m, LV_OBJ_FLAG_CLICKABLE);
+    return b;
+  };
+  auto greyPill = [&](lv_obj_t* parent, const char* labelText, void (*cb)(lv_event_t*),
+                      lv_event_code_t code) -> lv_obj_t* {
+    lv_obj_t* b = lv_obj_create(parent);
+    lv_obj_set_width(b, lv_pct(100));
+    lv_obj_set_height(b, 42);
+    lv_obj_set_style_radius(b, 14, 0);
+    lv_obj_set_style_border_width(b, 0, 0);
+    lv_obj_set_style_pad_all(b, 0, 0);
+    lv_obj_set_style_shadow_width(b, 0, 0);
+    lv_obj_set_style_bg_color(b, hex(0x2C3544), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(b, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_clear_flag(b, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(b, cb, code, nullptr);
+    lv_obj_t* m = text(b, labelText, &lv_font_montserrat_18, kText);
+    lv_obj_center(m);
+    lv_obj_clear_flag(m, LV_OBJ_FLAG_CLICKABLE);
+    return b;
+  };
+
+  lv_obj_t* title = text(remoteOverlay_, "REMOTE MQTT SERVER", &lv_font_montserrat_12, kText);
+  lv_obj_set_width(title, lv_pct(100));
+  lv_obj_set_style_text_align(title, LV_TEXT_ALIGN_CENTER, 0);
+  lv_obj_t* block = settingBlock(remoteOverlay_, "REMOTE SERVER");
+  remoteHostTa_ = fullTa(block, "Server IP or hostname", false, 63);
+  if (settings().remoteMqttHost[0]) lv_textarea_set_text(remoteHostTa_, settings().remoteMqttHost);
+  remotePortTa_ = fullTa(block, "Port (8883)", false, 5);
+  {
+    char pb[8];
+    snprintf(pb, sizeof(pb), "%u", (unsigned)settings().remoteMqttPort);
+    lv_textarea_set_text(remotePortTa_, pb);
+  }
+  remoteUserTa_ = fullTa(block, "Username", false, 32);
+  if (settings().remoteMqttUser[0]) lv_textarea_set_text(remoteUserTa_, settings().remoteMqttUser);
+  remotePassTa_ = fullTa(block, "Password", true, 64);
+  greenPill(block, "SAVE", HaloUi::onRemoteSave, LV_EVENT_CLICKED);
+  greyPill(remoteOverlay_, "< BACK", HaloUi::onRemoteBack, LV_EVENT_CLICKED);
+  lv_obj_t* st = text(remoteOverlay_, "USED ON HOTSPOT / HOTEL / CUSTOM", &lv_font_montserrat_12, kMuted);
+  lv_obj_set_width(st, lv_pct(100));
+  lv_obj_set_style_text_align(st, LV_TEXT_ALIGN_CENTER, 0);
+}
+
+void HaloUi::onRemoteOpen(lv_event_t* e) {
+  if (touchDragged()) return;
+  if (ui().remoteOverlay_ != nullptr) lv_obj_clear_flag(ui().remoteOverlay_, LV_OBJ_FLAG_HIDDEN);
+}
+
+void HaloUi::onRemoteBack(lv_event_t* e) {
+  if (touchDragged()) return;
+  HaloUi& self = ui();
+  if (self.kb_ != nullptr) lv_obj_add_flag(self.kb_, LV_OBJ_FLAG_HIDDEN);
+  if (self.remoteOverlay_ != nullptr) lv_obj_add_flag(self.remoteOverlay_, LV_OBJ_FLAG_HIDDEN);
+}
+
+void HaloUi::onRemoteSave(lv_event_t* e) {
+  if (touchDragged()) return;
+  HaloUi& self = ui();
+  Settings& cfg = settings();
+  const char* host = self.remoteHostTa_ ? lv_textarea_get_text(self.remoteHostTa_) : "";
+  strncpy(cfg.remoteMqttHost, host, sizeof(cfg.remoteMqttHost) - 1);
+  cfg.remoteMqttHost[sizeof(cfg.remoteMqttHost) - 1] = 0;
+  int port = self.remotePortTa_ ? atoi(lv_textarea_get_text(self.remotePortTa_)) : 0;
+  if (port > 0 && port <= 65535) cfg.remoteMqttPort = (uint16_t)port;
+  const char* user = self.remoteUserTa_ ? lv_textarea_get_text(self.remoteUserTa_) : "";
+  strncpy(cfg.remoteMqttUser, user, sizeof(cfg.remoteMqttUser) - 1);
+  cfg.remoteMqttUser[sizeof(cfg.remoteMqttUser) - 1] = 0;
+  const char* pass = self.remotePassTa_ ? lv_textarea_get_text(self.remotePassTa_) : "";
+  strncpy(cfg.remoteMqttPass, pass, sizeof(cfg.remoteMqttPass) - 1);
+  cfg.remoteMqttPass[sizeof(cfg.remoteMqttPass) - 1] = 0;
+  cfg.save();
+  evlog("SETTING remote mqtt %s:%u user=%s", cfg.remoteMqttHost, (unsigned)cfg.remoteMqttPort,
+        cfg.remoteMqttUser);
+  if (self.kb_ != nullptr) lv_obj_add_flag(self.kb_, LV_OBJ_FLAG_HIDDEN);
+  if (self.remoteOverlay_ != nullptr) lv_obj_add_flag(self.remoteOverlay_, LV_OBJ_FLAG_HIDDEN);
+  network().publishTelemetry();
+}
+
 void HaloUi::toggleSetting(ToggleId id) {
   Settings& cfg = settings();
   bool on = false;

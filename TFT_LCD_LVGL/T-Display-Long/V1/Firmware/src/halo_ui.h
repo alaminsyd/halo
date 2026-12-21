@@ -55,6 +55,7 @@ class HaloUi {
   void buildSettings4(lv_obj_t* tile);
   void buildSettings5(lv_obj_t* tile);
   void buildCustomOverlay();  // CUSTOM NETWORK subpage: overlay, not a tile
+  void buildRemoteOverlay();  // REMOTE MQTT SERVER settings: overlay
   void refreshWifiStatus();
   void refresh(const UiStatus& status);
   void refreshClock(const UiStatus& status);
@@ -87,6 +88,9 @@ class HaloUi {
   static void onCustomOpen(lv_event_t* e);
   static void onCustomConnect(lv_event_t* e);
   static void onCustomBack(lv_event_t* e);
+  static void onRemoteOpen(lv_event_t* e);
+  static void onRemoteBack(lv_event_t* e);
+  static void onRemoteSave(lv_event_t* e);
   static void onToggleTap(lv_event_t* e);
   static void onLocSetTap(lv_event_t* e);
   static void onCycleStep(lv_event_t* e);
@@ -180,6 +184,11 @@ class HaloUi {
   lv_obj_t* connIp_ = nullptr;
   lv_obj_t* wifiModeLbl_ = nullptr;
   lv_obj_t* custOverlay_ = nullptr;
+  lv_obj_t* remoteOverlay_ = nullptr;
+  lv_obj_t* remoteHostTa_ = nullptr;
+  lv_obj_t* remotePortTa_ = nullptr;
+  lv_obj_t* remoteUserTa_ = nullptr;
+  lv_obj_t* remotePassTa_ = nullptr;
   lv_obj_t* wifiStatusLbl_ = nullptr;
   lv_obj_t* wifiPills_[5] = {};
   lv_obj_t* wifiPillLbl_[5] = {};

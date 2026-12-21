@@ -16,10 +16,14 @@ struct Settings {
   char wifiSsid4[33];  // custom network entered on the touch UI
   char wifiPass4[65];
   uint8_t wifiMode;    // 0 = auto, 1 = home only, 2 = hotspot only, 3 = hotel only, 4 = custom only
-  char mqttHost[64];
+  char mqttHost[64];    // local broker (LAN), used on home Wi-Fi (slot 0)
   uint16_t mqttPort;
   char mqttUser[33];
   char mqttPass[65];
+  char remoteMqttHost[64];  // remote broker (public IP/hostname), other slots
+  uint16_t remoteMqttPort;
+  char remoteMqttUser[33];
+  char remoteMqttPass[65];
   char tz[48];
   uint8_t tempUnit;
   bool clock24h;

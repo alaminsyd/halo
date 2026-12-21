@@ -354,7 +354,9 @@ bool NetworkService::wifiConnected() const { return WiFi.status() == WL_CONNECTE
 
 bool NetworkService::mqttConnected() { return mqtt_.connected(); }
 
-bool NetworkService::mqttConfigured() const { return settings().mqttHost[0] != 0; }
+bool NetworkService::mqttConfigured() const {
+  return settings().mqttHost[0] != 0 || settings().remoteMqttHost[0] != 0;
+}
 
 bool NetworkService::takeReboot() {
   bool was = reboot_;
@@ -389,20 +391,17 @@ bool NetworkService::publish(const char* topic, const char* payload, bool retain
   return mqtt_.publish(topic, payload, retain);
 }
 
-// Three pre-saved networks plus a custom one: slot 0 = home Wi-Fi
-// (wifiSsid2/pass2), slot 1 = mobile hotspot (wifiSsid/pass),
-// slot 2 = hotel Wi-Fi (wifiSsid3/pass3, office builds only),
-// slot 3 = custom (wifiSsid4/pass4). With only wifiSsid set, slot 0
-// is that network. wifiMode: 0 = auto, 1 = home only (slot 0),
-// 2 = hotspot only (slot 1), 3 = hotel only (slot 2), 4 = custom (slot 3).
-bool NetworkService::directMqtt() const {
-#if defined(HALO_HOME_BUILD)
-  return true;
-#else
-  return wifiSlot_ == 0;
-#endif
-}
+// Home Wi-Fi (slot 0) talks directly to the LAN broker; every other
+// network (hotspot / hotel / custom, incl. AUTO fallbacks) uses the
+// secured remote tunnel. Same rule on every build now.
+bool NetworkService::directMqtt() const { return wifiSlot_ == 0; }
 
+// Four networks: slot 0 = home Wi-Fi (wifiSsid2/pass2), slot 1 = mobile
+// hotspot (wifiSsid/pass), slot 2 = hotel Wi-Fi (wifiSsid3/pass3,
+// office builds only), slot 3 = custom (wifiSsid4/pass4). With only
+// wifiSsid set, slot 0 is that network. wifiMode: 0 = auto, 1 = home
+// only (slot 0), 2 = hotspot only (slot 1), 3 = hotel only (slot 2),
+// 4 = custom (slot 3).
 void NetworkService::applyWifiMode() {
   settings().save();
   wifiLocked_ = false;
@@ -611,11 +610,8 @@ void NetworkService::onStaReady() {
 }
 
 void NetworkService::tlsBorrow() {
-#if defined(HALO_HOME_BUILD)
-  return;  // home builds never open an MQTT-over-TLS session
-#endif
   const Settings& cfg = settings();
-  if (cfg.mqttPort != 8883 || directMqtt()) return;  // direct/plain holds no TLS buffers
+  if (cfg.remoteMqttPort != 8883 || directMqtt()) return;  // direct/plain holds no TLS buffers
   // If a second TLS handshake already fits beside the live MQTT session,
   // keep the session up (dropping it is what showed as MQTT flapping).
   if (heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) >= 33000UL) return;
@@ -642,27 +638,19 @@ void NetworkService::connectMqtt() {
   // an otherwise healthy session.
   mqtt_.setKeepAlive(60);
   // Home Wi-Fi (slot 0) bypasses the remote tunnel: plain MQTT straight
-  // to the LAN broker with the unit's saved user/password. Every other
-  // network (hotspot / hotel / custom, including AUTO fallbacks) uses
-  // the secured tunnel on the saved host/port (TLS when that is 8883).
-#if defined(HALO_HOME_BUILD)
-  const bool direct = true;
-#else
+  // to the LAN broker with the local user/password. Every other network
+  // (hotspot / hotel / custom, including AUTO fallbacks) uses the
+  // secured tunnel on the remote host/port/user (TLS when that is 8883).
   const bool direct = directMqtt();
-#endif
-  const char* host =
-#if defined(HALO_HOME_BUILD)
-      cfg.mqttHost;
-#else
-      direct ? "192.168.1.207" : cfg.mqttHost;
-#endif
-  const uint16_t port =
-#if defined(HALO_HOME_BUILD)
-      cfg.mqttPort;
-#else
-      direct ? 1883 : cfg.mqttPort;
-#endif
-  const bool useTls = !direct && cfg.mqttPort == 8883;
+  if (!direct && cfg.remoteMqttHost[0] == 0) {
+    evlog("MQTT remote not configured");
+    return;
+  }
+  const char* host = direct ? cfg.mqttHost : cfg.remoteMqttHost;
+  const uint16_t port = direct ? cfg.mqttPort : cfg.remoteMqttPort;
+  const char* user = direct ? cfg.mqttUser : cfg.remoteMqttUser;
+  const char* pass = direct ? cfg.mqttPass : cfg.remoteMqttPass;
+  const bool useTls = !direct && cfg.remoteMqttPort == 8883;
   if (useTls) {
     // TLS listener (remote access). Credentials are encrypted; identity
     // is not pinned because internal RAM cannot afford CA chain parsing
@@ -684,14 +672,14 @@ void NetworkService::connectMqtt() {
     // WiFiClientSecure's handshake timeout is 120 s: this blocking connect is
     // the main loop's longest legitimate stall, so pause the hang watchdog.
     evlogWatchdogHold(true);
-    if (cfg.mqttUser[0]) {
-      ok = mqtt_.connect(deviceId_, cfg.mqttUser, cfg.mqttPass, statusTopic_, 1, true, "offline");
+    if (user[0]) {
+      ok = mqtt_.connect(deviceId_, user, pass, statusTopic_, 1, true, "offline");
     } else {
       ok = mqtt_.connect(deviceId_, statusTopic_, 1, true, "offline");
     }
     evlogWatchdogHold(false);
-  } else if (cfg.mqttUser[0]) {
-    ok = mqtt_.connect(deviceId_, cfg.mqttUser, cfg.mqttPass, statusTopic_, 1, true, "offline");
+  } else if (user[0]) {
+    ok = mqtt_.connect(deviceId_, user, pass, statusTopic_, 1, true, "offline");
   } else {
     ok = mqtt_.connect(deviceId_, statusTopic_, 1, true, "offline");
   }
@@ -1206,6 +1194,18 @@ void NetworkService::handleCmd(const char* cmd, const char* body) {
     save = true;
   } else if (strcmp(cmd, "text/wifi4_pass") == 0) {
     copyField(cfg.wifiPass4, sizeof(cfg.wifiPass4), body);
+    save = true;
+  } else if (strcmp(cmd, "text/remote_host") == 0) {
+    copyField(cfg.remoteMqttHost, sizeof(cfg.remoteMqttHost), body);
+    save = true;
+  } else if (strcmp(cmd, "text/remote_port") == 0) {
+    int p = atoi(body);
+    if (p > 0 && p <= 65535) { cfg.remoteMqttPort = (uint16_t)p; save = true; }
+  } else if (strcmp(cmd, "text/remote_user") == 0) {
+    copyField(cfg.remoteMqttUser, sizeof(cfg.remoteMqttUser), body);
+    save = true;
+  } else if (strcmp(cmd, "text/remote_pass") == 0) {
+    copyField(cfg.remoteMqttPass, sizeof(cfg.remoteMqttPass), body);
     save = true;
   } else if (strcmp(cmd, "wifi/mode") == 0) {
     int m = atoi(body);
@@ -2091,13 +2091,9 @@ void NetworkService::loop() {
       }
     } else if (!mqtt_.connected()) {
       tlsHeldSince = 0;
-#if !defined(HALO_HOME_BUILD)
       // TLS handshakes are heap-tight on this chip; retrying every 5 s
       // thrashes the heap, so back off to 30 s on the tunnel path.
       uint32_t retryMs = !directMqtt() ? 30000UL : 5000UL;
-#else
-      uint32_t retryMs = 5000UL;
-#endif
       if (millis() - lastMqttTryMs_ > retryMs) {
         lastMqttTryMs_ = millis();
         connectMqtt();
