@@ -261,7 +261,6 @@ void HaloUi::begin() {
   buildSettings(tiles_[kSettingsPage]);
   buildSettings2(tiles_[kSettings2Page]);
   buildSettings3(tiles_[kSettings3Page]);
-  buildSettings4(tiles_[kSettings4Page]);
   buildSettings5(tiles_[kSettings5Page]);
   buildCustomOverlay();
   buildRemoteOverlay();
@@ -682,16 +681,90 @@ void HaloUi::buildDevice(lv_obj_t* tile) {
   }
   updateUnitButtons();
 
-  lv_obj_t* body = card(tile, 430);
+  lv_obj_t* body = card(tile, 280);
   lv_obj_set_flex_flow(body, LV_FLEX_FLOW_COLUMN);
   lv_obj_set_style_pad_row(body, 8, 0);
   devBody_ = text(body, "Starting", &lv_font_montserrat_14, kText);
   lv_label_set_long_mode(devBody_, LV_LABEL_LONG_WRAP);
   lv_obj_set_width(devBody_, lv_pct(100));
-  text(body, "Swipe left for the next page, right for the previous. Hold a temperature, humidity, or gas row to adjust its offset. Hold BOOT for 5 seconds to forget Wi-Fi.",
-       &lv_font_montserrat_12, kMuted);
-  lv_label_set_long_mode(lv_obj_get_child(body, -1), LV_LABEL_LONG_WRAP);
-  lv_obj_set_width(lv_obj_get_child(body, -1), lv_pct(100));
+
+  // Weather location lives here now (was its own page): typing box,
+  // then SET underneath, and REBOOT (HOLD) at the very bottom.
+  auto fullTa = [&](lv_obj_t* parent, const char* placeholder, bool password) -> lv_obj_t* {
+    lv_obj_t* ta = lv_textarea_create(parent);
+    lv_obj_set_width(ta, lv_pct(100));
+    lv_obj_set_height(ta, 42);
+    lv_textarea_set_placeholder_text(ta, placeholder);
+    lv_textarea_set_max_length(ta, 40);
+    lv_textarea_set_one_line(ta, true);
+    lv_textarea_set_password_mode(ta, password);
+    lv_obj_set_style_text_font(ta, &lv_font_montserrat_14, 0);
+    lv_obj_set_style_text_color(ta, hex(kText), 0);
+    lv_obj_set_style_bg_color(ta, hex(0x0B1018), 0);
+    lv_obj_set_style_bg_opa(ta, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(ta, 1, 0);
+    lv_obj_set_style_border_color(ta, hex(0x2C3544), 0);
+    lv_obj_add_event_cb(ta, HaloUi::onTaFocus, LV_EVENT_FOCUSED, nullptr);
+    return ta;
+  };
+  auto greenPill = [&](lv_obj_t* parent, const char* labelText, void (*cb)(lv_event_t*),
+                       lv_event_code_t code) -> lv_obj_t* {
+    lv_obj_t* b = lv_obj_create(parent);
+    lv_obj_set_width(b, lv_pct(100));
+    lv_obj_set_height(b, 42);
+    lv_obj_set_style_radius(b, 14, 0);
+    lv_obj_set_style_border_width(b, 0, 0);
+    lv_obj_set_style_pad_all(b, 0, 0);
+    lv_obj_set_style_shadow_width(b, 0, 0);
+    lv_obj_set_style_bg_color(b, hex(kGood), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(b, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_clear_flag(b, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(b, cb, code, nullptr);
+    lv_obj_t* m = text(b, labelText, &lv_font_montserrat_18, 0x04140C);
+    lv_obj_center(m);
+    lv_obj_clear_flag(m, LV_OBJ_FLAG_CLICKABLE);
+    return b;
+  };
+  auto greyPill = [&](lv_obj_t* parent, const char* labelText, void (*cb)(lv_event_t*),
+                      lv_event_code_t code) -> lv_obj_t* {
+    lv_obj_t* b = lv_obj_create(parent);
+    lv_obj_set_width(b, lv_pct(100));
+    lv_obj_set_height(b, 42);
+    lv_obj_set_style_radius(b, 14, 0);
+    lv_obj_set_style_border_width(b, 0, 0);
+    lv_obj_set_style_pad_all(b, 0, 0);
+    lv_obj_set_style_shadow_width(b, 0, 0);
+    lv_obj_set_style_bg_color(b, hex(0x2C3544), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(b, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_clear_flag(b, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(b, cb, code, nullptr);
+    lv_obj_t* m = text(b, labelText, &lv_font_montserrat_18, kText);
+    lv_obj_center(m);
+    lv_obj_clear_flag(m, LV_OBJ_FLAG_CLICKABLE);
+    return b;
+  };
+
+  // (settingBlock is defined below buildDevice, so style this block inline.)
+  lv_obj_t* locBlock = lv_obj_create(tile);
+  lv_obj_set_width(locBlock, lv_pct(100));
+  lv_obj_set_height(locBlock, LV_SIZE_CONTENT);
+  lv_obj_set_style_bg_color(locBlock, hex(kCard), 0);
+  lv_obj_set_style_bg_opa(locBlock, LV_OPA_COVER, 0);
+  lv_obj_set_style_border_width(locBlock, 0, 0);
+  lv_obj_set_style_radius(locBlock, 14, 0);
+  lv_obj_set_style_pad_all(locBlock, 10, 0);
+  lv_obj_set_style_shadow_width(locBlock, 0, 0);
+  lv_obj_set_flex_flow(locBlock, LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_flex_align(locBlock, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_set_style_pad_row(locBlock, 10, 0);
+  lv_obj_clear_flag(locBlock, LV_OBJ_FLAG_SCROLLABLE);
+  text(locBlock, "WEATHER LOCATION", &lv_font_montserrat_12, kMuted);
+  locTa_ = fullTa(locBlock, settings().place[0] ? settings().place : "City, Region", false);
+  greenPill(locBlock, "SET", HaloUi::onLocSetTap, LV_EVENT_CLICKED);
+
+  greyPill(tile, "REBOOT (HOLD)", HaloUi::onRebootHold, LV_EVENT_LONG_PRESSED);
 }
 
 namespace {
@@ -938,76 +1011,6 @@ uint8_t modeToSlot(uint8_t mode) {
   return 0;
 }
 }  // namespace
-
-void HaloUi::buildSettings4(lv_obj_t* tile) {
-  buildMenu(tile, kSettings4Page);
-  pageTitle(tile, "WEATHER LOCATION");
-  lv_obj_set_flex_align(tile, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-
-  auto fullTa = [&](lv_obj_t* parent, const char* placeholder, bool password) -> lv_obj_t* {
-    lv_obj_t* ta = lv_textarea_create(parent);
-    lv_obj_set_width(ta, lv_pct(100));
-    lv_obj_set_height(ta, 42);
-    lv_textarea_set_placeholder_text(ta, placeholder);
-    lv_textarea_set_max_length(ta, 40);
-    lv_textarea_set_one_line(ta, true);
-    lv_textarea_set_password_mode(ta, password);
-    lv_obj_set_style_text_font(ta, &lv_font_montserrat_14, 0);
-    lv_obj_set_style_text_color(ta, hex(kText), 0);
-    lv_obj_set_style_bg_color(ta, hex(0x0B1018), 0);
-    lv_obj_set_style_bg_opa(ta, LV_OPA_COVER, 0);
-    lv_obj_set_style_border_width(ta, 1, 0);
-    lv_obj_set_style_border_color(ta, hex(0x2C3544), 0);
-    lv_obj_add_event_cb(ta, HaloUi::onTaFocus, LV_EVENT_FOCUSED, nullptr);
-    return ta;
-  };
-  auto greenPill = [&](lv_obj_t* parent, const char* labelText, void (*cb)(lv_event_t*),
-                       lv_event_code_t code) -> lv_obj_t* {
-    lv_obj_t* b = lv_obj_create(parent);
-    lv_obj_set_width(b, lv_pct(100));
-    lv_obj_set_height(b, 42);
-    lv_obj_set_style_radius(b, 14, 0);
-    lv_obj_set_style_border_width(b, 0, 0);
-    lv_obj_set_style_pad_all(b, 0, 0);
-    lv_obj_set_style_shadow_width(b, 0, 0);
-    lv_obj_set_style_bg_color(b, hex(kGood), LV_PART_MAIN);
-    lv_obj_set_style_bg_opa(b, LV_OPA_COVER, LV_PART_MAIN);
-    lv_obj_clear_flag(b, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_add_event_cb(b, cb, code, nullptr);
-    lv_obj_t* m = text(b, labelText, &lv_font_montserrat_18, 0x04140C);
-    lv_obj_center(m);
-    lv_obj_clear_flag(m, LV_OBJ_FLAG_CLICKABLE);
-    return b;
-  };
-  auto greyPill = [&](lv_obj_t* parent, const char* labelText, void (*cb)(lv_event_t*),
-                      lv_event_code_t code) -> lv_obj_t* {
-    lv_obj_t* b = lv_obj_create(parent);
-    lv_obj_set_width(b, lv_pct(100));
-    lv_obj_set_height(b, 42);
-    lv_obj_set_style_radius(b, 14, 0);
-    lv_obj_set_style_border_width(b, 0, 0);
-    lv_obj_set_style_pad_all(b, 0, 0);
-    lv_obj_set_style_shadow_width(b, 0, 0);
-    lv_obj_set_style_bg_color(b, hex(0x2C3544), LV_PART_MAIN);
-    lv_obj_set_style_bg_opa(b, LV_OPA_COVER, LV_PART_MAIN);
-    lv_obj_clear_flag(b, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_add_event_cb(b, cb, code, nullptr);
-    lv_obj_t* m = text(b, labelText, &lv_font_montserrat_18, kText);
-    lv_obj_center(m);
-    lv_obj_clear_flag(m, LV_OBJ_FLAG_CLICKABLE);
-    return b;
-  };
-
-  // Weather location on two lines: typing box, then SET underneath.
-  lv_obj_t* locBlock = settingBlock(tile, "WEATHER LOCATION");
-  locTa_ = fullTa(locBlock, settings().place[0] ? settings().place : "City, Region", false);
-  greenPill(locBlock, "SET", HaloUi::onLocSetTap, LV_EVENT_CLICKED);
-
-  greyPill(tile, "REBOOT (HOLD)", HaloUi::onRebootHold, LV_EVENT_LONG_PRESSED);
-}
-
 
 void HaloUi::refreshWifiStatus() {
   const Settings& cfg = settings();
