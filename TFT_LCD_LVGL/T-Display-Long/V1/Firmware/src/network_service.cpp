@@ -1195,6 +1195,18 @@ void NetworkService::handleCmd(const char* cmd, const char* body) {
   } else if (strcmp(cmd, "text/wifi4_pass") == 0) {
     copyField(cfg.wifiPass4, sizeof(cfg.wifiPass4), body);
     save = true;
+  } else if (strcmp(cmd, "text/mqtt_host") == 0) {
+    copyField(cfg.mqttHost, sizeof(cfg.mqttHost), body);
+    save = true;
+  } else if (strcmp(cmd, "text/mqtt_port") == 0) {
+    int p = atoi(body);
+    if (p > 0 && p <= 65535) { cfg.mqttPort = (uint16_t)p; save = true; }
+  } else if (strcmp(cmd, "text/mqtt_user") == 0) {
+    copyField(cfg.mqttUser, sizeof(cfg.mqttUser), body);
+    save = true;
+  } else if (strcmp(cmd, "text/mqtt_pass") == 0) {
+    copyField(cfg.mqttPass, sizeof(cfg.mqttPass), body);
+    save = true;
   } else if (strcmp(cmd, "text/remote_host") == 0) {
     copyField(cfg.remoteMqttHost, sizeof(cfg.remoteMqttHost), body);
     save = true;
