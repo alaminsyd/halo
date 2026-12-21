@@ -256,25 +256,38 @@ void CaptivePortal::poll() {
   String page = body, base = "http://captive.apple.com/hotspot-detect.html";
   if (location.length() > 0) {
     String fetched;
-    // One extra hop only; most portals serve the form on the redirect target.
-    HTTPClient http;
-    http.setTimeout(4000);
-    http.useHTTP10(true);
-    if (location.startsWith("https://")) {
+    int ch = -1, cs = -1;
+    // The redirect target is usually https://; TLS needs ~2x16 KB of internal
+    // heap (which fails on this RAM-tight board while the portal is being
+    // probed). Try the same URL over plain HTTP first - the hotel wall answers
+    // it - then https via an insecure client as fallback.
+    String httpLoc = location;
+    if (httpLoc.startsWith("https://")) httpLoc = "http://" + httpLoc.substring(8);
+    {
+      WiFiClient client;
+      HTTPClient h1;
+      h1.setTimeout(4000);
+      h1.useHTTP10(true);
+      if (h1.begin(client, httpLoc)) {
+        ch = h1.GET();
+        if (ch == 200) fetched = h1.getString();
+        h1.end();
+      }
+    }
+    if (fetched.length() == 0 && location.startsWith("https://")) {
       WiFiClientSecure tls;
       tls.setInsecure();
       tls.setTimeout(6);
-      if (http.begin(tls, location)) {
-        if (http.GET() == 200) fetched = http.getString();
-        http.end();
-      }
-    } else {
-      WiFiClient client;
-      if (http.begin(client, location)) {
-        if (http.GET() == 200) fetched = http.getString();
-        http.end();
+      HTTPClient h2;
+      h2.setTimeout(4000);
+      h2.useHTTP10(true);
+      if (h2.begin(tls, location)) {
+        cs = h2.GET();
+        if (cs == 200) fetched = h2.getString();
+        h2.end();
       }
     }
+    evlog("PORTAL fetch http=%d https=%d len=%d", ch, cs, (int)fetched.length());
     if (fetched.length() > 0) { page = fetched; base = location; }
   }
   if (page.length() > kMaxBody) page = page.substring(0, kMaxBody);
