@@ -2048,7 +2048,7 @@ void NetworkService::loop() {
     wl_status_t st = WiFi.status();
     bool joining = st == WL_IDLE_STATUS || st == WL_SCAN_COMPLETED;
     const Settings& wc = settings();
-    bool haveAny = wc.wifiSsid[0] || wc.wifiSsid2[0] || wc.wifiSsid3[0];
+    bool haveAny = wc.wifiSsid[0] || wc.wifiSsid2[0] || wc.wifiSsid3[0] || wc.wifiSsid4[0];
     if (haveAny && wifiDownSince_ == 0) wifiDownSince_ = millis();
     if (!haveAny) {
       startAp();
@@ -2056,6 +2056,8 @@ void NetworkService::loop() {
       // 20 s per attempt. In AUTO, advance along the chain (home, hotel,
       // then hotspot); once the hotspot is reached, stay there until
       // reboot / wifi/apply. Forced modes retry their own slot.
+      evlog("WIFI join timeout slot=%u status=%d", (unsigned)wifiSlot_, (int)st);
+      Serial.printf("Wi-Fi join timeout slot=%u status=%d\n", (unsigned)wifiSlot_, (int)st);
       uint8_t next = wifiSlot_;
       if (wc.wifiMode == 0 && !wifiLocked_) {
         int nxt = nextAutoSlot(wifiSlot_);
