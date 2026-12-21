@@ -23,12 +23,11 @@ class WeatherPage {
   // Drives the hero/detail icon animation phases; cheap no-op most calls.
   // Hidden pages do not animate (each phase redraw rebuilds LVGL objects).
   void tickAnim(uint32_t nowMs, bool pageVisible) {
-    if (pageVisible) {
-      icon_.animate(nowMs);
-      // Small forecast-row icons animate at half rate.
-      for (auto& r : rows_) r.icon.animate(nowMs, 440);
-    }
-    if (detailBuilt_ && detailVisible_) dIcon_.animate(nowMs);
+    // Each icon frame rebuilds its LVGL objects, so keep animation to the
+    // single hero icon at a gentle rate. Forecast-row icons stay static;
+    // animating seven icons made this page laggy to touch.
+    if (pageVisible) icon_.animate(nowMs, 900);
+    if (detailBuilt_ && detailVisible_) dIcon_.animate(nowMs, 900);
   }
   void onDetailHidden() { detailVisible_ = false; }
   void setOpenDetailCallback(void (*cb)(int day)) { openDetail_ = cb; }
