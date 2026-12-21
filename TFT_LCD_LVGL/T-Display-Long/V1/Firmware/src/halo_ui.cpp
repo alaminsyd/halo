@@ -1547,29 +1547,35 @@ void HaloUi::showAlert(const char* message) {
     lv_obj_set_style_text_color(alertTextLbl_, hex(alertFg_), 0);
     lv_label_set_text(alertTextLbl_, alertText_);
   }
+  // LED pattern templates: tri, police, fire, ambulance, rainbow,
+  // solid, beacon (see the table in loop()).
+  static const uint8_t kFirst[7][3] = {
+      {255, 0, 0}, {255, 0, 0}, {255, 0, 0}, {255, 0, 0},
+      {255, 0, 0}, {255, 0, 0}, {255, 140, 0}};
+  alertPattern_ = strcmp(pt, "police") == 0 ? 1 : (strcmp(pt, "fire") == 0 ? 2
+                 : (strcmp(pt, "ambulance") == 0 ? 3 : (strcmp(pt, "rainbow") == 0 ? 4
+                 : (strcmp(pt, "solid") == 0 ? 5 : (strcmp(pt, "beacon") == 0 ? 6 : 0)))));
+  uint32_t initBg = alertBg_;
+  if (wantLed) {
+    const uint8_t* c0 = kFirst[alertPattern_];
+    initBg = ((uint32_t)c0[0] << 16) | ((uint32_t)c0[1] << 8) | c0[2];
+  }
   alertOnScreen_ = !lightOnly;
   if (alertOnScreen_) {
     if (detailOverlay_ != nullptr) lv_obj_add_flag(detailOverlay_, LV_OBJ_FLAG_HIDDEN);
     if (reportOverlay_ != nullptr) lv_obj_add_flag(reportOverlay_, LV_OBJ_FLAG_HIDDEN);
     if (alertOverlay_ != nullptr) {
-      lv_obj_set_style_bg_color(alertOverlay_, hex(alertBg_), 0);
+      lv_obj_set_style_bg_color(alertOverlay_, hex(initBg), 0);
       lv_obj_clear_flag(alertOverlay_, LV_OBJ_FLAG_HIDDEN);
     }
   } else if (alertOverlay_ != nullptr) {
     lv_obj_add_flag(alertOverlay_, LV_OBJ_FLAG_HIDDEN);
   }
-  // LED pattern templates: tri, police, fire, ambulance, rainbow,
-  // solid, beacon (see the table in loop()).
-  alertPattern_ = strcmp(pt, "police") == 0 ? 1 : (strcmp(pt, "fire") == 0 ? 2
-                 : (strcmp(pt, "ambulance") == 0 ? 3 : (strcmp(pt, "rainbow") == 0 ? 4
-                 : (strcmp(pt, "solid") == 0 ? 5 : (strcmp(pt, "beacon") == 0 ? 6 : 0)))));
   if (wantLed) {
     alertLedActive_ = true;
     alertLedPhase_ = 0;
-    static const uint8_t kFirst[7][3] = {
-        {255, 0, 0}, {255, 0, 0}, {255, 0, 0}, {255, 0, 0},
-        {255, 0, 0}, {255, 0, 0}, {255, 140, 0}};
-    ring().setAlert(true, kFirst[alertPattern_][0], kFirst[alertPattern_][1], kFirst[alertPattern_][2]);
+    const uint8_t* kf = kFirst[alertPattern_];
+    ring().setAlert(true, kf[0], kf[1], kf[2]);
   } else if (alertLedActive_) {
     ring().setAlert(false, 0, 0, 0);
     alertLedActive_ = false;
@@ -2227,15 +2233,14 @@ void HaloUi::loop(const UiStatus& status) {
   }
   int swipe = touchTakeSwipe();
   if (alertLocked_) {
-    // Shared tick: pulsates the screen colour <-> black (text/both) and
-    // steps the ring LED through red -> white -> blue (both/light-only).
+    // Shared tick: steps the ring LED through its chosen pattern and, when
+    // the LED is active, paints the screen the SAME colour on the same
+    // tick so screen and ring flash in sync. Text-only alerts pulse the
+    // chosen colour <-> black.
     if (millis() - alertFlashAt_ >= alertFlashMs_) {
       alertFlashAt_ = millis();
-      if (alertOnScreen_ && alertOverlay_ != nullptr) {
-        static bool phase = false;
-        phase = !phase;
-        lv_obj_set_style_bg_color(alertOverlay_, hex(phase ? 0x000000 : alertBg_), 0);
-      }
+      bool ledColSet = false;
+      uint32_t ledCol = 0;
       if (alertLedActive_) {
         static const uint8_t kPatterns[7][8][3] = {
             // 0 tri: red / white / blue
@@ -2259,6 +2264,17 @@ void HaloUi::loop(const UiStatus& status) {
         alertLedPhase_ = (uint8_t)((alertLedPhase_ + 1) % cnt);
         const uint8_t* col = kPatterns[alertPattern_ > 6 ? 0 : alertPattern_][alertLedPhase_];
         ring().setAlert(true, col[0], col[1], col[2]);
+        ledCol = ((uint32_t)col[0] << 16) | ((uint32_t)col[1] << 8) | col[2];
+        ledColSet = true;
+      }
+      if (alertOnScreen_ && alertOverlay_ != nullptr) {
+        if (ledColSet) {
+          lv_obj_set_style_bg_color(alertOverlay_, hex(ledCol), 0);
+        } else {
+          static bool phase = false;
+          phase = !phase;
+          lv_obj_set_style_bg_color(alertOverlay_, hex(phase ? 0x000000 : alertBg_), 0);
+        }
       }
     }
   }
