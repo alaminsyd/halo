@@ -167,6 +167,7 @@ void NewsService::run() {
     if (refreshWanted_ || lastFetch == 0 || now - lastFetch >= kRefreshMs) {
       refreshWanted_ = false;
       lastFetch = now;
+      bool cycleOk = false;
       network().tlsBorrow();  // one borrow for the whole fetch cycle
       if (!network().wifiConnected()) {
         state_ = NewsState::NoWifi;
@@ -214,6 +215,7 @@ void NewsService::run() {
             }
             failures_ = 0;
             state_ = NewsState::Ok;
+            cycleOk = true;
             evlog("NEWS ok items=%d au=%d world=%d", out, okAu ? 1 : 0, okWorld ? 1 : 0);
           } else {
             state_ = NewsState::Failed;
@@ -224,9 +226,15 @@ void NewsService::run() {
         }
       }
       network().tlsRelease();
-      // Spread the fleet's fetches: 0-45 s extra so four units do not hit
-      // Google News in the same second (429 rate limiting).
-      lastFetch += (uint32_t)(esp_random() % 45000UL);
+      if (cycleOk) {
+        // Spread the fleet's fetches: 0-45 s extra so four units do not hit
+        // Google News in the same second (429 rate limiting).
+        lastFetch += (uint32_t)(esp_random() % 45000UL);
+      } else {
+        // Wi-Fi was still joining (hotel -> hotspot fallback) or the fetch
+        // failed: retry in 60 s instead of waiting the full 10 minutes.
+        lastFetch = now - kRefreshMs + 60000UL;
+      }
     }
     if ((quoteWanted_ || lastQuoteMs_ == 0 || now - lastQuoteMs_ >= kQuoteMs) &&
         network().wifiConnected()) {

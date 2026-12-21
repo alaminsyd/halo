@@ -57,6 +57,8 @@ class WeatherPage {
 
   static void onHeroTap(lv_event_t* e);
   static void onRowTap(lv_event_t* e);
+  static void onHeroLong(lv_event_t* e);
+  static void onRowLong(lv_event_t* e);
   static void onReportTap(lv_event_t* e);
   void openDay(int day) { if (openDetail_) openDetail_(day); }
   void openReport(int day) { if (openReport_) openReport_(day); }

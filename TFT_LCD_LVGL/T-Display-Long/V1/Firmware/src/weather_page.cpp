@@ -171,6 +171,14 @@ void WeatherPage::onRowTap(lv_event_t* e) {
   if (self_ != nullptr) self_->tapDay((int)(intptr_t)lv_event_get_user_data(e));
 }
 
+void WeatherPage::onHeroLong(lv_event_t* e) {
+  if (self_ != nullptr) self_->openDay(0);
+}
+
+void WeatherPage::onRowLong(lv_event_t* e) {
+  if (self_ != nullptr) self_->openDay((int)(intptr_t)lv_event_get_user_data(e));
+}
+
 void WeatherPage::build(lv_obj_t* tile) {
   self_ = this;
   hero_ = card(tile, LV_PCT(100), 206, 18, 8);
@@ -190,6 +198,11 @@ void WeatherPage::build(lv_obj_t* tile) {
   temp_ = label(hero_, "--", &lv_font_montserrat_48, kText);
   lv_obj_add_flag(temp_, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_add_event_cb(temp_, WeatherPage::onHeroTap, LV_EVENT_CLICKED, nullptr);
+  // Long press is the reliable gesture (works where double-tap doesn't).
+  lv_obj_add_flag(hero_, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_add_flag(temp_, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_add_event_cb(hero_, WeatherPage::onHeroLong, LV_EVENT_LONG_PRESSED, nullptr);
+  lv_obj_add_event_cb(temp_, WeatherPage::onHeroLong, LV_EVENT_LONG_PRESSED, nullptr);
   cond_ = label(hero_, "", &lv_font_montserrat_14, kText);
   hiLo_ = label(hero_, "", &lv_font_montserrat_12, 0xC9D6EA);
   msg_ = label(hero_, "", &lv_font_montserrat_14, kText);
@@ -244,6 +257,7 @@ void WeatherPage::build(lv_obj_t* tile) {
     r.box = plain(forecast_, 148, 44);
     lv_obj_add_flag(r.box, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(r.box, WeatherPage::onRowTap, LV_EVENT_CLICKED, (void*)(intptr_t)(i + 1));
+    lv_obj_add_event_cb(r.box, WeatherPage::onRowLong, LV_EVENT_LONG_PRESSED, (void*)(intptr_t)(i + 1));
     lv_obj_set_pos(r.box, 0, 18 + i * 44);
     r.day = label(r.box, "---", &lv_font_montserrat_14, kText);
     lv_obj_set_pos(r.day, 2, 5);
