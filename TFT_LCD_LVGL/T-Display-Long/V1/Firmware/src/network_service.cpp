@@ -389,11 +389,20 @@ bool NetworkService::publish(const char* topic, const char* payload, bool retain
   return mqtt_.publish(topic, payload, retain);
 }
 
-// Three pre-saved networks: slot 0 = home Wi-Fi (wifiSsid2/pass2),
-// slot 1 = mobile hotspot (wifiSsid/pass), slot 2 = hotel Wi-Fi
-// (wifiSsid3/pass3, office builds only). With only wifiSsid set, slot 0
+// Three pre-saved networks plus a custom one: slot 0 = home Wi-Fi
+// (wifiSsid2/pass2), slot 1 = mobile hotspot (wifiSsid/pass),
+// slot 2 = hotel Wi-Fi (wifiSsid3/pass3, office builds only),
+// slot 3 = custom (wifiSsid4/pass4). With only wifiSsid set, slot 0
 // is that network. wifiMode: 0 = auto, 1 = home only (slot 0),
-// 2 = hotspot only (slot 1), 3 = hotel only (slot 2).
+// 2 = hotspot only (slot 1), 3 = hotel only (slot 2), 4 = custom (slot 3).
+bool NetworkService::directMqtt() const {
+#if defined(HALO_HOME_BUILD)
+  return true;
+#else
+  return wifiSlot_ == 0;
+#endif
+}
+
 void NetworkService::applyWifiMode() {
   settings().save();
   wifiLocked_ = false;
@@ -416,7 +425,8 @@ int NetworkService::nextAutoSlot(uint8_t current) const {
   auto configured = [&c](uint8_t s) -> bool {
     if (s == 0) return c.wifiSsid2[0] != 0 || c.wifiSsid[0] != 0;
     if (s == 1) return c.wifiSsid[0] != 0;
-    return c.wifiSsid3[0] != 0;
+    if (s == 2) return c.wifiSsid3[0] != 0;
+    return c.wifiSsid4[0] != 0;
   };
   for (size_t i = 0; i < sizeof(chain) / sizeof(chain[0]); i++) {
     if (chain[i] == current) {
@@ -434,6 +444,7 @@ void NetworkService::wifiBeginSlot(uint8_t slot) {
   if (c.wifiMode == 1) slot = 0;
   else if (c.wifiMode == 2) slot = 1;
   else if (c.wifiMode == 3) slot = 2;
+  else if (c.wifiMode == 4) slot = 3;
   const char* ssid = nullptr;
   const char* pass = nullptr;
   bool pref = false;
@@ -441,6 +452,8 @@ void NetworkService::wifiBeginSlot(uint8_t slot) {
     ssid = c.wifiSsid2; pass = c.wifiPass2; pref = true;
   } else if (slot == 2 && c.wifiSsid3[0]) {
     ssid = c.wifiSsid3; pass = c.wifiPass3; pref = true;
+  } else if (slot == 3 && c.wifiSsid4[0]) {
+    ssid = c.wifiSsid4; pass = c.wifiPass4; pref = true;
   } else {
     ssid = c.wifiSsid; pass = c.wifiPass;
   }
@@ -602,7 +615,7 @@ void NetworkService::tlsBorrow() {
   return;  // home builds never open an MQTT-over-TLS session
 #endif
   const Settings& cfg = settings();
-  if (cfg.mqttPort != 8883) return;  // plain MQTT holds no TLS buffers
+  if (cfg.mqttPort != 8883 || directMqtt()) return;  // direct/plain holds no TLS buffers
   // If a second TLS handshake already fits beside the live MQTT session,
   // keep the session up (dropping it is what showed as MQTT flapping).
   if (heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) >= 33000UL) return;
@@ -628,26 +641,41 @@ void NetworkService::connectMqtt() {
   // 60 s keepalive: a blocking TLS handshake attempt must not expire
   // an otherwise healthy session.
   mqtt_.setKeepAlive(60);
-  // Home builds have no remote connection: MQTT is always plain, whatever
-  // port NVS still holds. Office builds keep the TLS listener on 8883.
+  // Home Wi-Fi (slot 0) bypasses the remote tunnel: plain MQTT straight
+  // to the LAN broker with the unit's saved user/password. Every other
+  // network (hotspot / hotel / custom, including AUTO fallbacks) uses
+  // the secured tunnel on the saved host/port (TLS when that is 8883).
 #if defined(HALO_HOME_BUILD)
-  const bool useTls = false;
+  const bool direct = true;
 #else
-  const bool useTls = (cfg.mqttPort == 8883);
+  const bool direct = directMqtt();
 #endif
+  const char* host =
+#if defined(HALO_HOME_BUILD)
+      cfg.mqttHost;
+#else
+      direct ? "192.168.1.207" : cfg.mqttHost;
+#endif
+  const uint16_t port =
+#if defined(HALO_HOME_BUILD)
+      cfg.mqttPort;
+#else
+      direct ? 1883 : cfg.mqttPort;
+#endif
+  const bool useTls = !direct && cfg.mqttPort == 8883;
   if (useTls) {
     // TLS listener (remote access). Credentials are encrypted; identity
     // is not pinned because internal RAM cannot afford CA chain parsing
     // alongside the Wi-Fi/BLE stacks.
     mqttTlsClient_.setInsecure();
     mqtt_.setClient(mqttTlsClient_);
-    evlog("MQTT using TLS client (port 8883)");
+    evlog("MQTT using TUNNEL client (%s:%u)", host, (unsigned)port);
   } else {
     mqtt_.setClient(wifiClient_);
-    evlog("MQTT using plain client (port %u)", (unsigned)cfg.mqttPort);
+    evlog("MQTT using %s client (%s:%u)", direct ? "DIRECT" : "plain", host, (unsigned)port);
   }
-  mqtt_.setServer(cfg.mqttHost, cfg.mqttPort);
-  Serial.printf("MQTT connecting to %s:%u\n", cfg.mqttHost, cfg.mqttPort);
+  mqtt_.setServer(host, port);
+  Serial.printf("MQTT connecting to %s:%u\n", host, port);
   bool ok;
   if (useTls) {
     // Serialise the TLS handshake with the news/quote/update fetches.
@@ -1150,6 +1178,7 @@ void NetworkService::handleCmd(const char* cmd, const char* body) {
   Settings& cfg = settings();
   bool save = false;
   bool rediscover = false;
+  bool applyMode = false;
   if (strcmp(cmd, "text/device_name") == 0) {
     copyField(cfg.deviceName, sizeof(cfg.deviceName), body);
     save = true;
@@ -1172,6 +1201,15 @@ void NetworkService::handleCmd(const char* cmd, const char* body) {
   } else if (strcmp(cmd, "text/wifi3_pass") == 0) {
     copyField(cfg.wifiPass3, sizeof(cfg.wifiPass3), body);
     save = true;
+  } else if (strcmp(cmd, "text/wifi4_ssid") == 0) {
+    copyField(cfg.wifiSsid4, sizeof(cfg.wifiSsid4), body);
+    save = true;
+  } else if (strcmp(cmd, "text/wifi4_pass") == 0) {
+    copyField(cfg.wifiPass4, sizeof(cfg.wifiPass4), body);
+    save = true;
+  } else if (strcmp(cmd, "wifi/mode") == 0) {
+    int m = atoi(body);
+    if (m >= 0 && m <= 4) { cfg.wifiMode = (uint8_t)m; save = true; applyMode = true; }
   } else if (strcmp(cmd, "text/portal_user") == 0) {
     copyField(cfg.portalUser, sizeof(cfg.portalUser), body);
     save = true;
@@ -1340,6 +1378,7 @@ void NetworkService::handleCmd(const char* cmd, const char* body) {
       publishStates(true);
     }
   }
+  if (applyMode) applyWifiMode();
 }
 
 void NetworkService::publishTelemetry() {
@@ -2049,8 +2088,8 @@ void NetworkService::loop() {
       tlsHeldSince = 0;
 #if !defined(HALO_HOME_BUILD)
       // TLS handshakes are heap-tight on this chip; retrying every 5 s
-      // thrashes the heap, so back off to 30 s on port 8883.
-      uint32_t retryMs = settings().mqttPort == 8883 ? 30000UL : 5000UL;
+      // thrashes the heap, so back off to 30 s on the tunnel path.
+      uint32_t retryMs = !directMqtt() ? 30000UL : 5000UL;
 #else
       uint32_t retryMs = 5000UL;
 #endif

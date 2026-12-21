@@ -13,7 +13,9 @@ struct Settings {
   char wifiPass2[65];
   char wifiSsid3[33];  // hotel Wi-Fi SSID (office builds only)
   char wifiPass3[65];
-  uint8_t wifiMode;    // 0 = auto, 1 = home only, 2 = hotspot only, 3 = hotel only
+  char wifiSsid4[33];  // custom network entered on the touch UI
+  char wifiPass4[65];
+  uint8_t wifiMode;    // 0 = auto, 1 = home only, 2 = hotspot only, 3 = hotel only, 4 = custom only
   char mqttHost[64];
   uint16_t mqttPort;
   char mqttUser[33];

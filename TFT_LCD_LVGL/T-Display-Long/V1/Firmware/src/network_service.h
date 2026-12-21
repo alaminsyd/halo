@@ -36,6 +36,9 @@ class NetworkService {
   void tlsRelease();
   // Re-apply settings().wifiMode and reconnect (called from the WIFI page).
   void applyWifiMode();
+  // Home Wi-Fi (slot 0) talks directly to the LAN broker; every other
+  // network uses the secured remote tunnel. Home builds are always direct.
+  bool directMqtt() const;
 
  private:
   void startAp();

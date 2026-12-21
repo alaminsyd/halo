@@ -263,6 +263,7 @@ void HaloUi::begin() {
   buildSettings3(tiles_[kSettings3Page]);
   buildSettings4(tiles_[kSettings4Page]);
   buildSettings5(tiles_[kSettings5Page]);
+  buildSettings6(tiles_[kWifiCustomPage]);
   updateToggles();
   lv_obj_set_tile_id(tv_, kAirPage, 0, LV_ANIM_OFF);
 
@@ -912,11 +913,27 @@ const char* wifiModeText(uint8_t m) {
 #if !defined(HALO_HOME_BUILD)
   if (m == 3) return "HOTEL WI-FI ONLY";
 #endif
+  if (m == 4) return "CUSTOM NETWORK ONLY";
 #if defined(HALO_HOME_BUILD)
   return "AUTO: home, then hotspot";
 #else
   return "AUTO: home, then hotel, then hotspot";
 #endif
+}
+
+// SSID saved for a slot, with the same fallbacks as wifiBeginSlot().
+const char* slotSsid(const Settings& c, uint8_t slot) {
+  if (slot == 0) return c.wifiSsid2[0] ? c.wifiSsid2 : c.wifiSsid;
+  if (slot == 1) return c.wifiSsid;
+  if (slot == 2) return c.wifiSsid3;
+  return c.wifiSsid4;
+}
+uint8_t modeToSlot(uint8_t mode) {
+  if (mode == 1) return 0;
+  if (mode == 2) return 1;
+  if (mode == 3) return 2;
+  if (mode == 4) return 3;
+  return 0;
 }
 }  // namespace
 
@@ -989,60 +1006,51 @@ void HaloUi::buildSettings4(lv_obj_t* tile) {
   greyPill(tile, "REBOOT (HOLD)", HaloUi::onRebootHold, LV_EVENT_LONG_PRESSED);
 }
 
+
+void HaloUi::refreshWifiStatus() {
+  const Settings& cfg = settings();
+  for (int m = 0; m <= 4; m++) {
+    if (wifiPills_[m] == nullptr) continue;
+    bool sel = cfg.wifiMode == (uint8_t)m;
+    lv_obj_set_style_bg_color(wifiPills_[m], hex(sel ? kGood : 0x2C3544), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(wifiPills_[m], LV_OPA_COVER, LV_PART_MAIN);
+    if (wifiPillLbl_[m] != nullptr)
+      lv_obj_set_style_text_color(wifiPillLbl_[m], hex(sel ? 0x04140C : kText), 0);
+  }
+  if (wifiModeLbl_ != nullptr) {
+    const char* t = wifiModeText(cfg.wifiMode);
+    if (strcmp(lv_label_get_text(wifiModeLbl_), t) != 0) lv_label_set_text(wifiModeLbl_, t);
+  }
+  if (wifiStatusLbl_ != nullptr) {
+    char buf[56];
+    if (cfg.wifiMode == 0) {
+      const char* first = slotSsid(cfg, 0);
+      snprintf(buf, sizeof(buf), "AUTO: tries %s first", first[0] ? first : "(not saved)");
+    } else {
+      const char* s = slotSsid(cfg, modeToSlot(cfg.wifiMode));
+      snprintf(buf, sizeof(buf), "NETWORK: %s", s[0] ? s : "(not saved)");
+    }
+    if (strcmp(lv_label_get_text(wifiStatusLbl_), buf) != 0) lv_label_set_text(wifiStatusLbl_, buf);
+  }
+}
+
 void HaloUi::buildSettings5(lv_obj_t* tile) {
   buildMenu(tile, kSettings5Page);
   pageTitle(tile, "WIFI");
   lv_obj_set_flex_align(tile, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
   lv_obj_set_style_pad_row(tile, 6, 0);
 
-  // Buttons only: the networks are pre-saved (first setup via the web
-  // portal, or MQTT text/wifi*_ssid|pass). There is no SSID/password
-  // editing on this page. AUTO tries home, then (office) hotel, then the
-  // mobile hotspot as the default last resort.
-  auto makeRow = [&](lv_obj_t* parent) -> lv_obj_t* {
-    lv_obj_t* row = lv_obj_create(parent);
-    lv_obj_set_width(row, lv_pct(100));
-    lv_obj_set_height(row, 34);
-    lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_border_width(row, 0, 0);
-    lv_obj_set_style_pad_all(row, 0, 0);
-    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
-    return row;
-  };
-  auto modePill = [&](lv_obj_t* parent, const char* labelText, uint8_t mode, int widthPct) -> lv_obj_t* {
-    lv_obj_t* b = lv_obj_create(parent);
-    lv_obj_set_width(b, lv_pct(widthPct));
-    lv_obj_set_height(b, 34);
-    lv_obj_set_style_radius(b, 12, 0);
-    lv_obj_set_style_border_width(b, 0, 0);
-    lv_obj_set_style_pad_all(b, 0, 0);
-    lv_obj_set_style_shadow_width(b, 0, 0);
-    lv_obj_set_style_bg_color(b, hex(0x2C3544), LV_PART_MAIN);
-    lv_obj_set_style_bg_opa(b, LV_OPA_COVER, LV_PART_MAIN);
-    lv_obj_clear_flag(b, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_add_event_cb(b, HaloUi::onWifiModeTap, LV_EVENT_CLICKED, (void*)(intptr_t)mode);
-    lv_obj_t* m = text(b, labelText, &lv_font_montserrat_14, kText);
-    lv_obj_center(m);
-    lv_obj_clear_flag(m, LV_OBJ_FLAG_CLICKABLE);
-    return b;
-  };
-
-#if defined(HALO_HOME_BUILD)
-  lv_obj_t* row1 = makeRow(tile);
-  modePill(row1, "HOME WI-FI", 1, 49);
-  modePill(row1, "MOBILE HOTSPOT", 2, 49);
-  modePill(tile, "AUTO", 0, 100);
-  wifiModeLbl_ = text(tile, wifiModeText(settings().wifiMode), &lv_font_montserrat_12, kMuted);
-#else
-  // Office: one full-width button per network, stacked top-to-bottom --
-  // the same full-width pill rows used on the other settings pages.
+  // Buttons only: HOME / MOBILE HOTSPOT (/ HOTEL WI-FI, office) / AUTO /
+  // CUSTOM -- one full-width pill per row, stacked top-to-bottom with
+  // small gaps, the same layout as the other settings pages. The networks
+  // are pre-saved (web portal, MQTT text/wifi*_ssid|pass, or the CUSTOM
+  // subpage); the status line under the block shows the SSID the
+  // selection will join. Home Wi-Fi goes direct to HA on the LAN; every
+  // other network uses the secured tunnel.
   lv_obj_t* modeBlock = settingBlock(tile, "WIFI MODE");
   lv_obj_set_style_pad_row(modeBlock, 6, 0);
   wifiModeLbl_ = text(modeBlock, wifiModeText(settings().wifiMode), &lv_font_montserrat_12, kMuted);
-  auto officePill = [&](const char* labelText, uint8_t mode) -> lv_obj_t* {
+  auto modePill = [&](const char* labelText, uint8_t mode) -> lv_obj_t* {
     lv_obj_t* b = lv_obj_create(modeBlock);
     lv_obj_set_width(b, lv_pct(100));
     lv_obj_set_height(b, 42);
@@ -1058,15 +1066,117 @@ void HaloUi::buildSettings5(lv_obj_t* tile) {
     lv_obj_t* m = text(b, labelText, &lv_font_montserrat_16, kText);
     lv_obj_center(m);
     lv_obj_clear_flag(m, LV_OBJ_FLAG_CLICKABLE);
+    wifiPills_[mode] = b;
+    wifiPillLbl_[mode] = m;
     return b;
   };
-  officePill("HOME WI-FI", 1);
-  officePill("MOBILE HOTSPOT", 2);
-  officePill("HOTEL WI-FI", 3);
-  officePill("AUTO", 0);
+  modePill("HOME WI-FI", 1);
+  modePill("MOBILE HOTSPOT", 2);
+#if !defined(HALO_HOME_BUILD)
+  modePill("HOTEL WI-FI", 3);
 #endif
+  modePill("AUTO", 0);
+  // CUSTOM navigates to the subpage instead of switching mode directly.
+  {
+    lv_obj_t* b = lv_obj_create(modeBlock);
+    lv_obj_set_width(b, lv_pct(100));
+    lv_obj_set_height(b, 42);
+    lv_obj_set_style_radius(b, 12, 0);
+    lv_obj_set_style_border_width(b, 0, 0);
+    lv_obj_set_style_pad_all(b, 0, 0);
+    lv_obj_set_style_shadow_width(b, 0, 0);
+    lv_obj_set_style_bg_color(b, hex(0x2C3544), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(b, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_clear_flag(b, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(b, [](lv_event_t*) { ui().showPage(kWifiCustomPage, "custom"); },
+                        LV_EVENT_CLICKED, nullptr);
+    lv_obj_t* m = text(b, "CUSTOM >", &lv_font_montserrat_16, kText);
+    lv_obj_center(m);
+    lv_obj_clear_flag(m, LV_OBJ_FLAG_CLICKABLE);
+    wifiPills_[4] = b;
+    wifiPillLbl_[4] = m;
+  }
+  wifiStatusLbl_ = text(tile, "", &lv_font_montserrat_12, kMuted);
+  lv_obj_set_width(wifiStatusLbl_, lv_pct(100));
+  lv_obj_set_style_text_align(wifiStatusLbl_, LV_TEXT_ALIGN_CENTER, 0);
+  refreshWifiStatus();
 }
 
+void HaloUi::buildSettings6(lv_obj_t* tile) {
+  buildMenu(tile, kWifiCustomPage);
+  pageTitle(tile, "CUSTOM NETWORK");
+  lv_obj_set_flex_align(tile, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_set_style_pad_row(tile, 6, 0);
+
+  auto fullTa = [&](lv_obj_t* parent, const char* placeholder, bool password) -> lv_obj_t* {
+    lv_obj_t* ta = lv_textarea_create(parent);
+    lv_obj_set_width(ta, lv_pct(100));
+    lv_obj_set_height(ta, 42);
+    lv_textarea_set_placeholder_text(ta, placeholder);
+    lv_textarea_set_max_length(ta, 40);
+    lv_textarea_set_one_line(ta, true);
+    lv_textarea_set_password_mode(ta, password);
+    lv_obj_set_style_text_font(ta, &lv_font_montserrat_14, 0);
+    lv_obj_set_style_text_color(ta, hex(kText), 0);
+    lv_obj_set_style_bg_color(ta, hex(0x0B1018), 0);
+    lv_obj_set_style_bg_opa(ta, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(ta, 1, 0);
+    lv_obj_set_style_border_color(ta, hex(0x2C3544), 0);
+    lv_obj_add_event_cb(ta, HaloUi::onTaFocus, LV_EVENT_FOCUSED, nullptr);
+    return ta;
+  };
+  auto greenPill = [&](lv_obj_t* parent, const char* labelText, void (*cb)(lv_event_t*),
+                       lv_event_code_t code) -> lv_obj_t* {
+    lv_obj_t* b = lv_obj_create(parent);
+    lv_obj_set_width(b, lv_pct(100));
+    lv_obj_set_height(b, 42);
+    lv_obj_set_style_radius(b, 14, 0);
+    lv_obj_set_style_border_width(b, 0, 0);
+    lv_obj_set_style_pad_all(b, 0, 0);
+    lv_obj_set_style_shadow_width(b, 0, 0);
+    lv_obj_set_style_bg_color(b, hex(kGood), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(b, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_clear_flag(b, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(b, cb, code, nullptr);
+    lv_obj_t* m = text(b, labelText, &lv_font_montserrat_18, 0x04140C);
+    lv_obj_center(m);
+    lv_obj_clear_flag(m, LV_OBJ_FLAG_CLICKABLE);
+    return b;
+  };
+  auto greyPill = [&](lv_obj_t* parent, const char* labelText, void (*cb)(lv_event_t*),
+                      lv_event_code_t code) -> lv_obj_t* {
+    lv_obj_t* b = lv_obj_create(parent);
+    lv_obj_set_width(b, lv_pct(100));
+    lv_obj_set_height(b, 42);
+    lv_obj_set_style_radius(b, 14, 0);
+    lv_obj_set_style_border_width(b, 0, 0);
+    lv_obj_set_style_pad_all(b, 0, 0);
+    lv_obj_set_style_shadow_width(b, 0, 0);
+    lv_obj_set_style_bg_color(b, hex(0x2C3544), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(b, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_clear_flag(b, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(b, cb, code, nullptr);
+    lv_obj_t* m = text(b, labelText, &lv_font_montserrat_18, kText);
+    lv_obj_center(m);
+    lv_obj_clear_flag(m, LV_OBJ_FLAG_CLICKABLE);
+    return b;
+  };
+
+  // CONNECT saves this as the custom network and joins it now; the
+  // HOME / MOBILE HOTSPOT / HOTEL entries stay untouched.
+  lv_obj_t* block = settingBlock(tile, "CUSTOM NETWORK");
+  custSsidTa_ = fullTa(block, "Network name (SSID)", false);
+  if (settings().wifiSsid4[0]) lv_textarea_set_text(custSsidTa_, settings().wifiSsid4);
+  custPassTa_ = fullTa(block, "Password (empty for open Wi-Fi)", true);
+  greenPill(block, "CONNECT", HaloUi::onCustomConnect, LV_EVENT_CLICKED);
+  greyPill(tile, "< BACK", HaloUi::onCustomBack, LV_EVENT_CLICKED);
+  lv_obj_t* st = text(tile, "SAVES + JOINS NOW", &lv_font_montserrat_12, kMuted);
+  lv_obj_set_width(st, lv_pct(100));
+  lv_obj_set_style_text_align(st, LV_TEXT_ALIGN_CENTER, 0);
+}
 void HaloUi::toggleSetting(ToggleId id) {
   Settings& cfg = settings();
   bool on = false;
@@ -1301,8 +1411,38 @@ void HaloUi::onWifiModeTap(lv_event_t* e) {
   cfg.wifiMode = m;
   cfg.save();
   evlog("SETTING wifi mode=%u", (unsigned)m);
-  if (ui().wifiModeLbl_ != nullptr) lv_label_set_text(ui().wifiModeLbl_, wifiModeText(m));
+  ui().refreshWifiStatus();
   network().applyWifiMode();
+}
+
+void HaloUi::onCustomConnect(lv_event_t* e) {
+  if (touchDragged()) return;
+  HaloUi& self = ui();
+  const char* ssid = self.custSsidTa_ != nullptr ? lv_textarea_get_text(self.custSsidTa_) : "";
+  if (ssid == nullptr || ssid[0] == 0) {
+    evlog("CUSTOM wifi: SSID empty, ignored");
+    return;
+  }
+  Settings& cfg = settings();
+  strncpy(cfg.wifiSsid4, ssid, sizeof(cfg.wifiSsid4) - 1);
+  cfg.wifiSsid4[sizeof(cfg.wifiSsid4) - 1] = 0;
+  const char* pass = self.custPassTa_ != nullptr ? lv_textarea_get_text(self.custPassTa_) : "";
+  strncpy(cfg.wifiPass4, pass, sizeof(cfg.wifiPass4) - 1);
+  cfg.wifiPass4[sizeof(cfg.wifiPass4) - 1] = 0;
+  cfg.wifiMode = 4;
+  cfg.save();
+  evlog("SETTING custom wifi %s", ssid);
+  if (self.kb_ != nullptr) lv_obj_add_flag(self.kb_, LV_OBJ_FLAG_HIDDEN);
+  network().applyWifiMode();
+  self.refreshWifiStatus();
+  self.showPage(kSettings5Page, "custom");
+}
+
+void HaloUi::onCustomBack(lv_event_t* e) {
+  if (touchDragged()) return;
+  HaloUi& self = ui();
+  if (self.kb_ != nullptr) lv_obj_add_flag(self.kb_, LV_OBJ_FLAG_HIDDEN);
+  self.showPage(kSettings5Page, "custom back");
 }
 
 
@@ -1330,6 +1470,8 @@ void HaloUi::refreshClock(const UiStatus& status) {
       lv_obj_set_style_img_recolor(bleIcon_[i], hex(status.bleProxyLive ? kBleBlue : kMuted), 0);
     }
   }
+  // Keep the Wi-Fi page's selection/status in step with MQTT-side changes.
+  refreshWifiStatus();
 }
 
 void HaloUi::refresh(const UiStatus& status) {
