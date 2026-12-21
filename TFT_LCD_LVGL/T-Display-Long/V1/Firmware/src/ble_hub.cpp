@@ -378,7 +378,10 @@ void BleHub::publishAdvSnapshot() {
   JsonDocument doc;
   doc["id"] = network().deviceId();
   JsonArray devs = doc["devs"].to<JsonArray>();
-  for (int i = 0; i < g_slotCount; i++) {
+  // MQTT buffer is 2048 B: cap the snapshot at 12 devices (~1.4 KB)
+  // so units with 16 near devices do not overflow the publish.
+  int maxSlots = g_slotCount < 12 ? g_slotCount : 12;
+  for (int i = 0; i < maxSlots; i++) {
     JsonObject d = devs.add<JsonObject>();
     d["m"] = g_slots[i].mac;
     // BLE names can carry high bytes; HA's MQTT client drops payloads that

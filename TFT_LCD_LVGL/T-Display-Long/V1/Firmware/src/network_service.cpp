@@ -795,6 +795,7 @@ void NetworkService::publishDiscovery() {
   sw("page_rotation", "Auto Page Rotation");
   sw("night_mode", "Auto Night Mode");
   sw("ble_broadcast", "BLE Broadcast");
+  sw("ble_proxy", "BLE Proxy");
 
   // Optional fixed night hours as HH:MM text, or "sun" to follow sunset and sunrise.
   auto timeEnt = [&](const char* key, const char* name) {

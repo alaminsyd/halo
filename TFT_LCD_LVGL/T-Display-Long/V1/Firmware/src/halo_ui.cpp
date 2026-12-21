@@ -353,13 +353,14 @@ void HaloUi::buildWeather(lv_obj_t* tile) {
 void HaloUi::buildBle(lv_obj_t* tile) {
   buildMenu(tile, kBlePage);
   lv_obj_t* title = text(tile, "BLUETOOTH DEVICES", &lv_font_montserrat_14, kBleBlue);
-  lv_obj_align(title, LV_ALIGN_TOP_LEFT, 0, 52);
   bleStatus_ = text(tile, "", &lv_font_montserrat_12, kMuted);
-  lv_obj_align(bleStatus_, LV_ALIGN_TOP_LEFT, 0, 74);
+  // Everything is a normal flex-column child of the tile (header, title,
+  // status, growing device list, bottom bar) so positioning is decided by
+  // the layout, not by absolute offsets fighting the flex flow.
   lv_obj_t* col = lv_obj_create(tile);
   lv_obj_set_width(col, lv_pct(100));
-  lv_obj_set_height(col, 472);
-  lv_obj_align(col, LV_ALIGN_BOTTOM_LEFT, 0, -72);
+  lv_obj_set_height(col, 0);
+  lv_obj_set_flex_grow(col, 1);
   lv_obj_set_flex_flow(col, LV_FLEX_FLOW_COLUMN);
   lv_obj_set_flex_align(col, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
   lv_obj_set_style_pad_row(col, 3, 0);
@@ -368,6 +369,9 @@ void HaloUi::buildBle(lv_obj_t* tile) {
   lv_obj_set_style_pad_all(col, 0, 0);
   lv_obj_clear_flag(col, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_set_scroll_dir(col, LV_DIR_VER);
+  bleEmpty_ = text(col, "No devices seen yet - scanning...", &lv_font_montserrat_14, kMuted);
+  lv_obj_set_width(bleEmpty_, lv_pct(100));
+  lv_obj_set_style_text_align(bleEmpty_, LV_TEXT_ALIGN_CENTER, 0);
   for (int i = 0; i < kBleRows; i++) {
     BleRow& r = bleRows_[i];
     r.box = card(col, 43);
@@ -388,15 +392,11 @@ void HaloUi::buildBle(lv_obj_t* tile) {
     r.mac = text(left, "", &lv_font_montserrat_12, kMuted);
     r.rssi = text(r.box, "", &lv_font_montserrat_14, kBleBlue);
   }
-  bleEmpty_ = text(tile, "No devices seen yet - scanning...", &lv_font_montserrat_14, kMuted);
-  lv_obj_align(bleEmpty_, LV_ALIGN_CENTER, 0, 0);
-
-  // Fixed bottom bar: broadcast and proxy toggles side by side so the
-  // list above gets the whole screen for device rows.
+  // Bottom bar: broadcast and proxy toggles side by side so the list
+  // above gets the rest of the screen for device rows.
   lv_obj_t* bar = lv_obj_create(tile);
   lv_obj_set_width(bar, lv_pct(100));
   lv_obj_set_height(bar, 64);
-  lv_obj_align(bar, LV_ALIGN_BOTTOM_LEFT, 0, 0);
   lv_obj_set_style_bg_opa(bar, LV_OPA_TRANSP, 0);
   lv_obj_set_style_border_width(bar, 0, 0);
   lv_obj_set_style_pad_all(bar, 0, 0);
@@ -1626,6 +1626,7 @@ void HaloUi::toggleSetting(ToggleId id) {
   cfg.save();
   evlog("SETTING %d %s", (int)id, on ? "on" : "off");
   updateToggles();
+  refreshBle();
   network().publishTelemetry();
 }
 
