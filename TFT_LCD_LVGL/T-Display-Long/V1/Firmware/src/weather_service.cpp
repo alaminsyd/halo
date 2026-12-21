@@ -1,4 +1,5 @@
 #include "weather_service.h"
+#include <freertos/task.h>
 
 #include <Arduino.h>
 #include <ArduinoJson.h>
@@ -111,6 +112,7 @@ void WeatherService::run() {
   bool tried = false;
   float triedLat = 0, triedLon = 0;
   for (;;) {
+    stackHwm_ = (uint16_t)uxTaskGetStackHighWaterMark(nullptr);
     vTaskDelay(pdMS_TO_TICKS(2000));
     float lat = 0, lon = 0;
     if (!location(lat, lon)) {

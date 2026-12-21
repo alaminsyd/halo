@@ -35,6 +35,7 @@ class NewsService {
   void begin();
   bool snapshot(NewsData& out) const;
   uint32_t version() const { return version_; }
+  uint16_t stackFree() const { return stackHwm_; }  // bytes left on the news task stack
   NewsState state() const { return state_; }
   void requestRefresh() { refreshWanted_ = true; }
   void requestQuote() { quoteWanted_ = true; }
@@ -51,6 +52,7 @@ class NewsService {
   volatile NewsState state_ = NewsState::NoWifi;
   volatile bool refreshWanted_ = false;
   volatile bool quoteWanted_ = false;
+  volatile uint16_t stackHwm_ = 0;
   uint32_t lastQuoteMs_ = 0;
   uint8_t failures_ = 0;
 };

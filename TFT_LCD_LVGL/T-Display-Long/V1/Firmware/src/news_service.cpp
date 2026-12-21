@@ -1,4 +1,5 @@
 #include "news_service.h"
+#include <freertos/task.h>
 
 #include <Arduino.h>
 #include <ArduinoJson.h>
@@ -160,6 +161,7 @@ void NewsService::run() {
   vTaskDelay(pdMS_TO_TICKS(20000));  // let Wi-Fi settle first
   uint32_t lastFetch = 0;
   for (;;) {
+    stackHwm_ = (uint16_t)uxTaskGetStackHighWaterMark(nullptr);
     uint32_t now = millis();
     if (refreshWanted_ || lastFetch == 0 || now - lastFetch >= kRefreshMs) {
       refreshWanted_ = false;
@@ -173,46 +175,48 @@ void NewsService::run() {
         // out of internal RAM leaves contiguous space for TLS handshakes.
         static NewsItem* au = (NewsItem*)heap_caps_calloc(kTopNews, sizeof(NewsItem), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
         static NewsItem* world = (NewsItem*)heap_caps_calloc(kTopNews, sizeof(NewsItem), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-        if (au == nullptr || world == nullptr) {
-          static NewsItem auFallback[kTopNews];
-          static NewsItem wFallback[kTopNews];
-          if (au == nullptr) au = auFallback;
-          if (world == nullptr) world = wFallback;
+        // No internal-RAM fallback arrays (~11 KB of .bss): without PSRAM the
+        // fetch is simply skipped.
+        bool okAu = false, okWorld = false;
+        if (au != nullptr && world != nullptr) {
+          okAu = fetchFeed("https://news.google.com/rss/search?q=site:abc.net.au&hl=en-AU&gl=AU&ceid=AU:en", "ABC", au, kTopNews);
+          okWorld = fetchFeed("https://news.google.com/rss/headlines/section/topic/WORLD/edition/AU:en", "World", world, kTopNews);
         }
-        bool okAu = fetchFeed("https://news.google.com/rss/search?q=site:abc.net.au&hl=en-AU&gl=AU&ceid=AU:en", "ABC", au, kTopNews);
-        bool okWorld = fetchFeed("https://news.google.com/rss/headlines/section/topic/WORLD/edition/AU:en", "World", world, kTopNews);
         if (okAu || okWorld) {
-          // Merge newest-first feeds into one top-6 list, interleaving
-          // Australian and international stories regardless of origin.
           static NewsData* nextP = (NewsData*)heap_caps_calloc(1, sizeof(NewsData), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-          static NewsData nextFallback;
-          NewsData& next = nextP != nullptr ? *nextP : nextFallback;
-          next = data_;
-          int li = 0, wi = 0, out = 0;
-          while (out < kTopNews && (li < kTopNews || wi < kTopNews)) {
-            const NewsItem* pick = nullptr;
-            if (li < kTopNews && au[li].title[0] && (!okWorld || wi >= kTopNews || world[wi].title[0] == 0 || (out % 2 == 0))) {
-              pick = &au[li++];
-            } else if (wi < kTopNews && world[wi].title[0]) {
-              pick = &world[wi++];
-            } else if (li < kTopNews && au[li].title[0]) {
-              pick = &au[li++];
-            } else {
-              break;
+          if (nextP != nullptr) {
+            // Merge newest-first feeds into one top-6 list, interleaving
+            // Australian and international stories regardless of origin.
+            NewsData& next = *nextP;
+            next = data_;
+            int li = 0, wi = 0, out = 0;
+            while (out < kTopNews && (li < kTopNews || wi < kTopNews)) {
+              const NewsItem* pick = nullptr;
+              if (li < kTopNews && au[li].title[0] && (!okWorld || wi >= kTopNews || world[wi].title[0] == 0 || (out % 2 == 0))) {
+                pick = &au[li++];
+              } else if (wi < kTopNews && world[wi].title[0]) {
+                pick = &world[wi++];
+              } else if (li < kTopNews && au[li].title[0]) {
+                pick = &au[li++];
+              } else {
+                break;
+              }
+              next.items[out++] = *pick;
             }
-            next.items[out++] = *pick;
+            next.nItems = out;
+            next.valid = true;
+            next.fetchedMs = millis();
+            if (xSemaphoreTake(lock_, pdMS_TO_TICKS(500)) == pdTRUE) {
+              data_ = next;
+              version_++;
+              xSemaphoreGive(lock_);
+            }
+            failures_ = 0;
+            state_ = NewsState::Ok;
+            evlog("NEWS ok items=%d au=%d world=%d", out, okAu ? 1 : 0, okWorld ? 1 : 0);
+          } else {
+            state_ = NewsState::Failed;
           }
-          next.nItems = out;
-          next.valid = true;
-          next.fetchedMs = millis();
-          if (xSemaphoreTake(lock_, pdMS_TO_TICKS(500)) == pdTRUE) {
-            data_ = next;
-            version_++;
-            xSemaphoreGive(lock_);
-          }
-          failures_ = 0;
-          state_ = NewsState::Ok;
-          evlog("NEWS ok items=%d au=%d world=%d", out, okAu ? 1 : 0, okWorld ? 1 : 0);
         } else {
           if (failures_ < 250) failures_++;
           if (!data_.valid) state_ = NewsState::Failed;

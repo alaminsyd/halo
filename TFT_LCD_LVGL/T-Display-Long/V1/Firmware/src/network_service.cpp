@@ -26,6 +26,7 @@
 #include "settings.h"
 #include "tls_lock.h"
 #include "weather_service.h"
+#include "news_service.h"
 
 namespace {
 
@@ -431,10 +432,11 @@ void NetworkService::doWifiScan() {
   char topic[64];
   snprintf(topic, sizeof(topic), "%s/wifi_scan", root_);
   char* body = (char*)heap_caps_malloc(1792, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-  static char fallback[1792];
-  if (body == nullptr) body = fallback;
-  size_t len = serializeJson(doc, body, 1791);
-  if (len > 0 && len < 1791) mqtt_.publish(topic, body, false);
+  if (body != nullptr) {
+    size_t len = serializeJson(doc, body, 1791);
+    if (len > 0 && len < 1791) mqtt_.publish(topic, body, false);
+    heap_caps_free(body);  // this was leaking 1.8 KB of PSRAM per scan
+  }
   WiFi.scanDelete();
 }
 
@@ -464,7 +466,7 @@ void NetworkService::begin() {
   }
 
   mqtt_.setClient(wifiClient_);
-  mqtt_.setBufferSize(4096);
+  mqtt_.setBufferSize(2048);  // max payload is ~1.5 KB; was 4096, saves 2 KB
   mqtt_.setSocketTimeout(2);
   mqtt_.setCallback(NetworkService::mqttTrampoline);
 
@@ -603,13 +605,13 @@ void NetworkService::connectMqtt() {
   {
     // Recent event-log lines for remote diagnostics (retained).
     static char* tailP = (char*)heap_caps_malloc(1025, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    static char tailFallback[1025];
-    char* tail = tailP != nullptr ? tailP : tailFallback;
-    size_t tn = evlogTail(tail, 1024);
-    tail[tn] = 0;
-    char topic[64];
-    snprintf(topic, sizeof(topic), "%s/log_tail", root_);
-    mqtt_.publish(topic, tail, true);
+    if (tailP != nullptr) {
+      size_t tn = evlogTail(tailP, 1024);
+      tailP[tn] = 0;
+      char topic[64];
+      snprintf(topic, sizeof(topic), "%s/log_tail", root_);
+      mqtt_.publish(topic, tailP, true);
+    }
   }
   // HA publishes "online" here when it starts; resend everything so a broker that lost
   // its retained messages doesn't leave stable sensors unknown until they next change.
@@ -1887,6 +1889,8 @@ void NetworkService::handleApi() {
   doc["wifi_slot"] = wifiSlot_;
   doc["wifi_locked"] = wifiLocked_;
   doc["wifi_no_broker_s"] = wifiNoMqttSince_ ? (millis() - wifiNoMqttSince_) / 1000UL : 0;
+  doc["news_stack_free"] = newsSvc().stackFree();
+  doc["weather_stack_free"] = weather().stackFree();
   String body;
   serializeJson(doc, body);
   server_.send(200, "application/json", body);

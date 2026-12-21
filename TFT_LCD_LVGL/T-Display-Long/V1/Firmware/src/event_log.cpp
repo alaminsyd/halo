@@ -94,9 +94,11 @@ void emit(bool store, bool notable, const char* fmt, va_list ap) {
 }
 
 void saveToFlash() {
+  // PSRAM-only buffer: a static internal fallback array would cost 2 KB of
+  // .bss forever and we now need every internal byte for the TLS MQTT session.
   static char* tailP = (char*)heap_caps_malloc(kSaveBytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-  static char tailFallback[kSaveBytes];
-  char* tail = tailP != nullptr ? tailP : tailFallback;
+  if (tailP == nullptr) return;
+  char* tail = tailP;
   size_t n = ringRead(tail, kSaveBytes - 1);
   // Start at a line boundary so the saved text is not cut mid-line.
   size_t skip = 0;
@@ -168,23 +170,27 @@ void evlogTick() {
 
 void evlogDump(String& out) {
   static char* bufP = (char*)heap_caps_malloc(kRingBytes + 1, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-  static char bufFallback[kRingBytes + 1];
-  char* buf = bufP != nullptr ? bufP : bufFallback;
-  size_t n = ringRead(buf, kRingBytes);
-  buf[n] = 0;
   out += "## ring (RTC memory, survives resets, oldest first)\n";
-  out += buf;
+  if (bufP != nullptr) {
+    size_t n = ringRead(bufP, kRingBytes);
+    bufP[n] = 0;
+    out += bufP;
+  } else {
+    out += "(no ram)\n";
+  }
   out += "\n## flash copy (survives power loss, written at most once a minute)\n";
   Preferences p;
   if (p.begin("evlog", true)) {
     size_t len = p.getBytesLength("tail");
     if (len > 0 && len <= kSaveBytes) {
       static char* savedP = (char*)heap_caps_malloc(kSaveBytes + 1, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-      static char savedFallback[kSaveBytes + 1];
-      char* saved = savedP != nullptr ? savedP : savedFallback;
-      p.getBytes("tail", saved, len);
-      saved[len] = 0;
-      out += saved;
+      if (savedP != nullptr) {
+        p.getBytes("tail", savedP, len);
+        savedP[len] = 0;
+        out += savedP;
+      } else {
+        out += "(no ram)\n";
+      }
     } else {
       out += "(empty)\n";
     }

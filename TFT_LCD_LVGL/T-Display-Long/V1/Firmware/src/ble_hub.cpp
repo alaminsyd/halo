@@ -374,8 +374,7 @@ void BleHub::pushReadings(const Readings& r) {
 
 void BleHub::publishAdvSnapshot() {
   static char* body = (char*)heap_caps_malloc(4600, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-  static char bodyFallback[4600];
-  if (body == nullptr) body = bodyFallback;
+  if (body == nullptr) return;  // no PSRAM: skip this snapshot (saves 4.6 KB of .bss)
   JsonDocument doc;
   doc["id"] = network().deviceId();
   JsonArray devs = doc["devs"].to<JsonArray>();

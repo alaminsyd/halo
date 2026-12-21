@@ -59,6 +59,7 @@ class WeatherService {
   bool snapshot(WxData& out) const;
   // Changes whenever new data lands, so the UI knows when to redraw.
   uint32_t version() const { return version_; }
+  uint16_t stackFree() const { return stackHwm_; }  // bytes left on the weather task stack
   WxState state() const { return state_; }
   uint32_t ageMs() const;
   // Ask for a fetch soon, for example after the location changed.
@@ -79,6 +80,7 @@ class WeatherService {
   volatile uint32_t version_ = 0;
   volatile WxState state_ = WxState::Waiting;
   volatile bool refreshWanted_ = false;
+  volatile uint16_t stackHwm_ = 0;
   float fetchedLat_ = 0;
   float fetchedLon_ = 0;
   uint8_t failures_ = 0;
