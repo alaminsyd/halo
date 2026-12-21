@@ -1432,12 +1432,32 @@ void HaloUi::showAlert(const char* message) {
   char sz[8] = "m", st[8] = "std", md[8] = "text", bg[16] = "#FF0000", fg[16] = "#FFFFFF", hz[8] = "1";
   auto grab = [](const char* body, const char* key, char* out, size_t n) {
     char pat[24];
-    snprintf(pat, sizeof(pat), "\"%s\":\"", key);
+    snprintf(pat, sizeof(pat), "\"%s\"", key);
     const char* p = strstr(body, pat);
     if (!p) return;
     p += strlen(pat);
+    while (*p == ' ' || *p == '\t' || *p == '\n') p++;
+    if (*p != ':') return;
+    p++;
+    while (*p == ' ' || *p == '\t' || *p == '\n') p++;
+    if (*p != '"') return;
+    p++;
     size_t i = 0;
-    while (*p && *p != '"' && i + 1 < n) out[i++] = *p++;
+    while (*p && i + 1 < n) {
+      if (*p == '"') break;
+      if (*p == '\\' && p[1]) {
+        p++;
+        char c = *p;
+        if (c == 'n') c = '\n';
+        else if (c == 't') c = '\t';
+        else if (c == 'r') c = '\r';
+        // \" \\ \/ pass through as the literal character
+        out[i++] = c;
+        p++;
+        continue;
+      }
+      out[i++] = *p++;
+    }
     out[i] = 0;
   };
   if (message[0] == '{') {
