@@ -2022,7 +2022,10 @@ void NetworkService::handleApi() {
 
 void NetworkService::loop() {
 #if !defined(HALO_HOME_BUILD)
-  if (wifiConnected()) captive().poll();
+  // Portal detection only matters on networks that may sit behind a
+  // captive portal (hotel / custom). Probing every 30 s on home Wi-Fi
+  // or the phone hotspot only blocks the main loop for no benefit.
+  if (wifiConnected() && (wifiSlot_ == 2 || wifiSlot_ == 3)) captive().poll();
 #endif
   if (apOn_) dns_.processNextRequest();
   server_.handleClient();
