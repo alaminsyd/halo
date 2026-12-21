@@ -1,4 +1,5 @@
 #include "weather_page.h"
+#include <Arduino.h>
 
 #include <ctype.h>
 #include <cstdarg>
@@ -149,12 +150,25 @@ void placeName(const char* zone, char* out, size_t n) {
 
 WeatherPage* WeatherPage::self_ = nullptr;
 
+void WeatherPage::tapDay(int day) {
+  // Double tap opens the day detail; a single tap is ignored (accidental).
+  uint32_t now = millis();
+  if (lastTapDay_ == day && lastTapMs_ != 0 && now - lastTapMs_ < 700) {
+    lastTapMs_ = 0;
+    lastTapDay_ = -1;
+    openDay(day);
+  } else {
+    lastTapMs_ = now;
+    lastTapDay_ = day;
+  }
+}
+
 void WeatherPage::onHeroTap(lv_event_t* e) {
-  if (self_ != nullptr) self_->openDay(0);
+  if (self_ != nullptr) self_->tapDay(0);
 }
 
 void WeatherPage::onRowTap(lv_event_t* e) {
-  if (self_ != nullptr) self_->openDay((int)(intptr_t)lv_event_get_user_data(e));
+  if (self_ != nullptr) self_->tapDay((int)(intptr_t)lv_event_get_user_data(e));
 }
 
 void WeatherPage::build(lv_obj_t* tile) {

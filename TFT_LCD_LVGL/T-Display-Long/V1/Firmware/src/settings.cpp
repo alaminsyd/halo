@@ -50,6 +50,7 @@ void Settings::defaults() {
   copyStr(bleProxyMacs, sizeof(bleProxyMacs), "A4:C1:38:B0:EB:10");
   portalUser[0] = 0;
   portalPass[0] = 0;
+  wifiMode = 0;
 }
 
 const char* Settings::tempUnitName() const {
@@ -73,6 +74,7 @@ void Settings::load() {
   g_prefs.getString("pass", wifiPass, sizeof(wifiPass));
   g_prefs.getString("ssid2", wifiSsid2, sizeof(wifiSsid2));
   g_prefs.getString("pass2", wifiPass2, sizeof(wifiPass2));
+  wifiMode = g_prefs.getUChar("wmode", wifiMode);
   g_prefs.getString("mhost", mqttHost, sizeof(mqttHost));
   mqttPort = g_prefs.getUShort("mport", mqttPort);
   g_prefs.getString("muser", mqttUser, sizeof(mqttUser));
@@ -124,6 +126,7 @@ void Settings::save() const {
   g_prefs.putString("pass", wifiPass);
   g_prefs.putString("ssid2", wifiSsid2);
   g_prefs.putString("pass2", wifiPass2);
+  g_prefs.putUChar("wmode", wifiMode);
   g_prefs.putString("mhost", mqttHost);
   g_prefs.putUShort("mport", mqttPort);
   g_prefs.putString("muser", mqttUser);

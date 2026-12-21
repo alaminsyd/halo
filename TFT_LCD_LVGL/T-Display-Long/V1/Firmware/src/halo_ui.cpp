@@ -262,6 +262,7 @@ void HaloUi::begin() {
   buildSettings2(tiles_[kSettings2Page]);
   buildSettings3(tiles_[kSettings3Page]);
   buildSettings4(tiles_[kSettings4Page]);
+  buildSettings5(tiles_[kSettings5Page]);
   updateToggles();
   lv_obj_set_tile_id(tv_, kAirPage, 0, LV_ANIM_OFF);
 
@@ -904,9 +905,17 @@ void HaloUi::buildSettings3(lv_obj_t* tile) {
   stepperRow(histBlock, &histIntVal_, HaloUi::onHistStep, 64);
 }
 
+namespace {
+const char* wifiModeText(uint8_t m) {
+  if (m == 1) return "HOTEL WIFI ONLY";
+  if (m == 2) return "MOBILE HOTSPOT ONLY";
+  return "AUTO: hotel 60s, then hotspot";
+}
+}  // namespace
+
 void HaloUi::buildSettings4(lv_obj_t* tile) {
   buildMenu(tile, kSettings4Page);
-  pageTitle(tile, "NETWORK AND LOCATION");
+  pageTitle(tile, "WEATHER LOCATION");
   lv_obj_set_flex_align(tile, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 
   auto fullTa = [&](lv_obj_t* parent, const char* placeholder, bool password) -> lv_obj_t* {
@@ -970,18 +979,74 @@ void HaloUi::buildSettings4(lv_obj_t* tile) {
   locTa_ = fullTa(locBlock, settings().place[0] ? settings().place : "City, Region", false);
   greenPill(locBlock, "SET", HaloUi::onLocSetTap, LV_EVENT_CLICKED);
 
-  // Hotel Wi-Fi login on three lines: username, password, SAVE.
-  lv_obj_t* hotel = settingBlock(tile, "HOTEL WI-FI LOGIN");
-  portalUserTa_ = fullTa(hotel, "username", false);
-  lv_textarea_set_text(portalUserTa_, settings().portalUser);
-  portalPassTa_ = fullTa(hotel, "password", true);
-  lv_textarea_set_text(portalPassTa_, settings().portalPass);
-  greenPill(hotel, "SAVE", HaloUi::onSavePortalTap, LV_EVENT_CLICKED);
+  greyPill(tile, "REBOOT (HOLD)", HaloUi::onRebootHold, LV_EVENT_LONG_PRESSED);
+}
 
-  // Network: live connection summary, editable Wi-Fi credentials
-  // (password masked), then reboot. Saving credentials reboots so the
-  // new network takes effect cleanly, same as the portal.
-  lv_obj_t* netBlock = settingBlock(tile, "NETWORK");
+void HaloUi::buildSettings5(lv_obj_t* tile) {
+  buildMenu(tile, kSettings5Page);
+  pageTitle(tile, "WIFI");
+  lv_obj_set_flex_align(tile, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_set_style_pad_row(tile, 6, 0);
+
+  auto fullTa = [&](lv_obj_t* parent, const char* placeholder, bool password) -> lv_obj_t* {
+    lv_obj_t* ta = lv_textarea_create(parent);
+    lv_obj_set_width(ta, lv_pct(100));
+    lv_obj_set_height(ta, 42);
+    lv_textarea_set_placeholder_text(ta, placeholder);
+    lv_textarea_set_max_length(ta, 40);
+    lv_textarea_set_one_line(ta, true);
+    lv_textarea_set_password_mode(ta, password);
+    lv_obj_set_style_text_font(ta, &lv_font_montserrat_14, 0);
+    lv_obj_set_style_text_color(ta, hex(kText), 0);
+    lv_obj_set_style_bg_color(ta, hex(0x0B1018), 0);
+    lv_obj_set_style_bg_opa(ta, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(ta, 1, 0);
+    lv_obj_set_style_border_color(ta, hex(0x2C3544), 0);
+    lv_obj_add_event_cb(ta, HaloUi::onTaFocus, LV_EVENT_FOCUSED, nullptr);
+    return ta;
+  };
+  auto greenPill = [&](lv_obj_t* parent, const char* labelText, void (*cb)(lv_event_t*),
+                       lv_event_code_t code) -> lv_obj_t* {
+    lv_obj_t* b = lv_obj_create(parent);
+    lv_obj_set_width(b, lv_pct(100));
+    lv_obj_set_height(b, 42);
+    lv_obj_set_style_radius(b, 14, 0);
+    lv_obj_set_style_border_width(b, 0, 0);
+    lv_obj_set_style_pad_all(b, 0, 0);
+    lv_obj_set_style_shadow_width(b, 0, 0);
+    lv_obj_set_style_bg_color(b, hex(kGood), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(b, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_clear_flag(b, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(b, cb, code, nullptr);
+    lv_obj_t* m = text(b, labelText, &lv_font_montserrat_18, 0x04140C);
+    lv_obj_center(m);
+    lv_obj_clear_flag(m, LV_OBJ_FLAG_CLICKABLE);
+    return b;
+  };
+  auto greyPill = [&](lv_obj_t* parent, const char* labelText, void (*cb)(lv_event_t*),
+                      lv_event_code_t code) -> lv_obj_t* {
+    lv_obj_t* b = lv_obj_create(parent);
+    lv_obj_set_width(b, lv_pct(100));
+    lv_obj_set_height(b, 42);
+    lv_obj_set_style_radius(b, 14, 0);
+    lv_obj_set_style_border_width(b, 0, 0);
+    lv_obj_set_style_pad_all(b, 0, 0);
+    lv_obj_set_style_shadow_width(b, 0, 0);
+    lv_obj_set_style_bg_color(b, hex(0x2C3544), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(b, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_clear_flag(b, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(b, cb, code, nullptr);
+    lv_obj_t* m = text(b, labelText, &lv_font_montserrat_18, kText);
+    lv_obj_center(m);
+    lv_obj_clear_flag(m, LV_OBJ_FLAG_CLICKABLE);
+    return b;
+  };
+
+  // Live connection summary + the saved fallback network.
+  lv_obj_t* netBlock = settingBlock(tile, "WIFI NETWORK");
+  lv_obj_set_style_pad_row(netBlock, 6, 0);
   lv_obj_t* connRow = lv_obj_create(netBlock);
   lv_obj_set_width(connRow, lv_pct(100));
   lv_obj_set_height(connRow, 30);
@@ -998,10 +1063,41 @@ void HaloUi::buildSettings4(lv_obj_t* tile) {
   wifiPassTa_ = fullTa(netBlock, "Wi-Fi password", true);
   lv_textarea_set_text(wifiPassTa_, settings().wifiPass);
   greenPill(netBlock, "SAVE WI-FI", HaloUi::onSaveWifiTap, LV_EVENT_CLICKED);
-  // Local control: drop the preferred (hotel) network and boot straight into
-  // the Wi-Fi network saved above (e.g. the iPhone hotspot).
-  greyPill(netBlock, "SWITCH TO HOTSPOT", HaloUi::onUseHotspotTap, LV_EVENT_CLICKED);
-  greyPill(netBlock, "REBOOT (HOLD)", HaloUi::onRebootHold, LV_EVENT_LONG_PRESSED);
+
+  // Mode: force hotel, force hotspot, or auto (hotel 60 s -> hotspot).
+  lv_obj_t* modeBlock = settingBlock(tile, "WIFI MODE");
+  lv_obj_set_style_pad_row(modeBlock, 6, 0);
+  wifiModeLbl_ = text(modeBlock, wifiModeText(settings().wifiMode), &lv_font_montserrat_12, kMuted);
+  auto modePill = [&](const char* labelText, uint8_t mode) -> lv_obj_t* {
+    lv_obj_t* b = lv_obj_create(modeBlock);
+    lv_obj_set_width(b, lv_pct(100));
+    lv_obj_set_height(b, 36);
+    lv_obj_set_style_radius(b, 12, 0);
+    lv_obj_set_style_border_width(b, 0, 0);
+    lv_obj_set_style_pad_all(b, 0, 0);
+    lv_obj_set_style_shadow_width(b, 0, 0);
+    lv_obj_set_style_bg_color(b, hex(0x2C3544), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(b, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_clear_flag(b, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(b, HaloUi::onWifiModeTap, LV_EVENT_CLICKED, (void*)(intptr_t)mode);
+    lv_obj_t* m = text(b, labelText, &lv_font_montserrat_16, kText);
+    lv_obj_center(m);
+    lv_obj_clear_flag(m, LV_OBJ_FLAG_CLICKABLE);
+    return b;
+  };
+  modePill("HOTEL WIFI", 1);
+  modePill("MOBILE HOTSPOT", 2);
+  modePill("AUTO (60s)", 0);
+
+  // Captive-portal login for the hotel Wi-Fi.
+  lv_obj_t* hotel = settingBlock(tile, "HOTEL WI-FI LOGIN");
+  lv_obj_set_style_pad_row(hotel, 6, 0);
+  portalUserTa_ = fullTa(hotel, "username", false);
+  lv_textarea_set_text(portalUserTa_, settings().portalUser);
+  portalPassTa_ = fullTa(hotel, "password", true);
+  lv_textarea_set_text(portalPassTa_, settings().portalPass);
+  greenPill(hotel, "SAVE", HaloUi::onSavePortalTap, LV_EVENT_CLICKED);
 }
 
 void HaloUi::toggleSetting(ToggleId id) {
@@ -1259,14 +1355,15 @@ void HaloUi::onSaveWifiTap(lv_event_t* e) {
   network().requestReboot();
 }
 
-void HaloUi::onUseHotspotTap(lv_event_t* e) {
+void HaloUi::onWifiModeTap(lv_event_t* e) {
   if (touchDragged()) return;
+  uint8_t m = (uint8_t)(intptr_t)lv_event_get_user_data(e);
   Settings& cfg = settings();
-  cfg.wifiSsid2[0] = 0;
-  cfg.wifiPass2[0] = 0;
+  cfg.wifiMode = m;
   cfg.save();
-  evlog("SETTING wifi: hotel network cleared, using saved network only, rebooting");
-  network().requestReboot();
+  evlog("SETTING wifi mode=%u", (unsigned)m);
+  if (ui().wifiModeLbl_ != nullptr) lv_label_set_text(ui().wifiModeLbl_, wifiModeText(m));
+  network().applyWifiMode();
 }
 
 void HaloUi::onSavePortalTap(lv_event_t* e) {

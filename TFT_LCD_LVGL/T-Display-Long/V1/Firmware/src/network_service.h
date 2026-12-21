@@ -34,6 +34,8 @@ class NetworkService {
   // HTTPS fetch can do its handshake on this RAM-tight chip.
   void tlsBorrow();
   void tlsRelease();
+  // Re-apply settings().wifiMode and reconnect (called from the WIFI page).
+  void applyWifiMode();
 
  private:
   void startAp();

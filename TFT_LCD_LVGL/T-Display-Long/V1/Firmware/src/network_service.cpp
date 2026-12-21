@@ -381,8 +381,20 @@ bool NetworkService::publish(const char* topic, const char* payload, bool retain
 
 // Two Wi-Fi slots: slot 0 = wifiSsid2 (preferred, e.g. hotel), slot 1 =
 // wifiSsid (fallback). With only wifiSsid set, slot 0 is that network.
+void NetworkService::applyWifiMode() {
+  settings().save();
+  wifiLocked_ = false;
+  wifiNoMqttSince_ = 0;
+  wifiDownSince_ = millis();
+  evlog("WIFI mode=%u, reconnecting", (unsigned)settings().wifiMode);
+  wifiBeginSlot(0);  // wifiBeginSlot maps the slot according to the mode
+}
+
 void NetworkService::wifiBeginSlot(uint8_t slot) {
   const Settings& c = settings();
+  // wifiMode: 0 = auto, 1 = hotel only (slot 0), 2 = hotspot only (slot 1)
+  if (c.wifiMode == 1) slot = 0;
+  else if (c.wifiMode == 2) slot = 1;
   bool pref = (slot == 0 && c.wifiSsid2[0]);
   const char* ssid = pref ? c.wifiSsid2 : c.wifiSsid;
   const char* pass = pref ? c.wifiPass2 : c.wifiPass;
@@ -1934,7 +1946,7 @@ void NetworkService::loop() {
       // wifiSsid and stay there until reboot / wifi/apply.
       bool haveTwo = wc.wifiSsid2[0] && wc.wifiSsid[0];
       uint8_t next = wifiSlot_;
-      if (haveTwo && !wifiLocked_) {
+      if (haveTwo && !wifiLocked_ && wc.wifiMode == 0) {
         next = wifiSlot_ == 0 ? 1 : 0;
         if (next == 1) wifiLocked_ = true;
       }
@@ -1997,7 +2009,7 @@ void NetworkService::loop() {
   if (wifiConnected() && mqttConfigured()) {
     if (mqtt_.connected()) {
       wifiNoMqttSince_ = 0;
-    } else if (!wifiLocked_ && settings().wifiSsid2[0] && settings().wifiSsid[0] && wifiSlot_ == 0) {
+    } else if (settings().wifiMode == 0 && !wifiLocked_ && settings().wifiSsid2[0] && settings().wifiSsid[0] && wifiSlot_ == 0) {
       if (wifiNoMqttSince_ == 0) wifiNoMqttSince_ = millis();
       else if (millis() - wifiNoMqttSince_ > 60000UL) {
         evlog("WIFI no broker 60s on preferred, falling back");

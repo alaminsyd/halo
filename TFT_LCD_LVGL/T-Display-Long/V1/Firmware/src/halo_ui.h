@@ -53,6 +53,7 @@ class HaloUi {
   void buildSettings2(lv_obj_t* tile);
   void buildSettings3(lv_obj_t* tile);
   void buildSettings4(lv_obj_t* tile);
+  void buildSettings5(lv_obj_t* tile);
   void refresh(const UiStatus& status);
   void refreshClock(const UiStatus& status);
   void updateDots();
@@ -83,7 +84,7 @@ class HaloUi {
   static void onKbReady(lv_event_t* e);
   static void onSavePortalTap(lv_event_t* e);
   static void onSaveWifiTap(lv_event_t* e);
-  static void onUseHotspotTap(lv_event_t* e);
+  static void onWifiModeTap(lv_event_t* e);
   static void onToggleTap(lv_event_t* e);
   static void onLocSetTap(lv_event_t* e);
   static void onCycleStep(lv_event_t* e);
@@ -100,7 +101,7 @@ class HaloUi {
   UiStatus lastStatus_{};
   bool haveStatus_ = false;
   // Page order, left to right. Air stays the home page.
-  static constexpr int kPages = 11;
+  static constexpr int kPages = 12;
   static constexpr int kNewsPage = 0;
   static constexpr int kQuotePage = 1;
   static constexpr int kWeatherPage = 2;
@@ -112,6 +113,7 @@ class HaloUi {
   static constexpr int kSettings2Page = 8;
   static constexpr int kSettings3Page = 9;
   static constexpr int kSettings4Page = 10;
+  static constexpr int kSettings5Page = 11;
   static constexpr int kOverlaySlot = 8;  // detail overlay header icons
   static constexpr int kReportSlot = 9;   // written-report overlay header icons
   lv_obj_t* tiles_[kPages] = {};
@@ -176,6 +178,7 @@ class HaloUi {
   lv_obj_t* connIp_ = nullptr;
   lv_obj_t* wifiSsidTa_ = nullptr;
   lv_obj_t* wifiPassTa_ = nullptr;
+  lv_obj_t* wifiModeLbl_ = nullptr;
   lv_obj_t* portalUserTa_ = nullptr;
   lv_obj_t* portalPassTa_ = nullptr;
   lv_obj_t* portalStatus_ = nullptr;

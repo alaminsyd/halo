@@ -124,6 +124,7 @@ bool httpsGet(const char* url, String& body, int timeoutMs) {
     if (code != 200) {
       evlog("NEWS http %s -> %d attempt=%d", url, code, attempt);
       http.end();
+      if (code == 429) break;  // rate limited: skip the retry attempt
       continue;
     }
     body = "";
@@ -179,7 +180,7 @@ void NewsService::run() {
         // fetch is simply skipped.
         bool okAu = false, okWorld = false;
         if (au != nullptr && world != nullptr) {
-          okAu = fetchFeed("https://news.google.com/rss/search?q=site:abc.net.au&hl=en-AU&gl=AU&ceid=AU:en", "ABC", au, kTopNews);
+          okAu = fetchFeed("https://www.abc.net.au/news/feed/45910/rss.xml", "ABC", au, kTopNews);
           okWorld = fetchFeed("https://news.google.com/rss/headlines/section/topic/WORLD/edition/AU:en", "World", world, kTopNews);
         }
         if (okAu || okWorld) {
@@ -223,6 +224,9 @@ void NewsService::run() {
         }
       }
       network().tlsRelease();
+      // Spread the fleet's fetches: 0-45 s extra so four units do not hit
+      // Google News in the same second (429 rate limiting).
+      lastFetch += (uint32_t)(esp_random() % 45000UL);
     }
     if ((quoteWanted_ || lastQuoteMs_ == 0 || now - lastQuoteMs_ >= kQuoteMs) &&
         network().wifiConnected()) {

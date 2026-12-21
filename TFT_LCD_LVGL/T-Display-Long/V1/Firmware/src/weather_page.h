@@ -111,4 +111,7 @@ class WeatherPage {
   static WeatherPage* self_;
   void (*openDetail_)(int day) = nullptr;
   void (*openReport_)(int day) = nullptr;
+  void tapDay(int day);
+  uint32_t lastTapMs_ = 0;
+  int lastTapDay_ = -1;
 };

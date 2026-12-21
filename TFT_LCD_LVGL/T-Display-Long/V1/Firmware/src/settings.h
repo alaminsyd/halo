@@ -11,6 +11,7 @@ struct Settings {
   char wifiPass[65];
   char wifiSsid2[33];  // optional preferred network (e.g. hotel Wi-Fi); wifiSsid is the fallback
   char wifiPass2[65];
+  uint8_t wifiMode;    // 0 = auto (hotel, 60 s -> hotspot), 1 = hotel only, 2 = hotspot only
   char mqttHost[64];
   uint16_t mqttPort;
   char mqttUser[33];

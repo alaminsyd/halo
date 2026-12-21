@@ -96,6 +96,7 @@ void QuotePage::refresh() {
 void NewsPage::build(lv_obj_t* tile) {
   lv_obj_t* head = label(tile, "NEWS OF THE HOUR", &lv_font_montserrat_12, kAccent);
   lv_obj_set_width(head, lv_pct(100));
+  lv_obj_set_style_text_align(head, LV_TEXT_ALIGN_CENTER, 0);
   for (int i = 0; i < kTopNews; i++) {
     Row& r = rows_[i];
     r.box = card(tile, 88);
