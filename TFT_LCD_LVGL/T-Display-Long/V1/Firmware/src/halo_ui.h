@@ -55,7 +55,6 @@ class HaloUi {
   void refreshBle();
   void buildSettings(lv_obj_t* tile);
   void buildSettings2(lv_obj_t* tile);
-  void buildSettings3(lv_obj_t* tile);
   void buildSettings5(lv_obj_t* tile);
   void buildCustomOverlay();  // CUSTOM NETWORK subpage: overlay, not a tile
   void buildRemoteOverlay();  // REMOTE MQTT SERVER settings: overlay
@@ -111,7 +110,7 @@ class HaloUi {
   UiStatus lastStatus_{};
   bool haveStatus_ = false;
   // Page order, left to right. Air stays the home page.
-  static constexpr int kPages = 11;
+  static constexpr int kPages = 10;
   static constexpr int kNewsPage = 0;
   static constexpr int kQuotePage = 1;
   static constexpr int kWeatherPage = 2;
@@ -121,8 +120,7 @@ class HaloUi {
   static constexpr int kBlePage = 6;
   static constexpr int kSettingsPage = 7;
   static constexpr int kSettings2Page = 8;
-  static constexpr int kSettings3Page = 9;
-  static constexpr int kSettings5Page = 10;
+  static constexpr int kSettings5Page = 9;
   static constexpr int kOverlaySlot = 8;  // detail overlay header icons
   static constexpr int kReportSlot = 9;   // written-report overlay header icons
   lv_obj_t* tiles_[kPages] = {};

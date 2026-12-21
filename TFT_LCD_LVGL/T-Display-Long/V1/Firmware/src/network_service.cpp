@@ -81,20 +81,12 @@ void copyField(char* dst, size_t n, const String& src) {
   dst[n - 1] = 0;
 }
 
-// OTA payload branch on the fork. Home builds publish to `ota`, office
-// builds to `ota-office`, so a unit never offers itself the other variant.
-// Selected by the PlatformIO env (see platformio.ini).
-#if defined(HALO_OFFICE_BUILD)
-const char kVersionUrl[] =
-    "https://raw.githubusercontent.com/alaminsyd/halo/ota-office/firmware-lvgl/version.txt";
-const char kFirmwareUrl[] =
-    "https://raw.githubusercontent.com/alaminsyd/halo/ota-office/firmware-lvgl/firmware.bin";
-#else
+// OTA payload: one firmware for all five Halos, published to the
+// fork's `ota` branch (scripts/ota_release.sh).
 const char kVersionUrl[] =
     "https://raw.githubusercontent.com/alaminsyd/halo/ota/firmware-lvgl/version.txt";
 const char kFirmwareUrl[] =
     "https://raw.githubusercontent.com/alaminsyd/halo/ota/firmware-lvgl/firmware.bin";
-#endif
 
 bool clockReady() {
   return time(nullptr) > 1704067200;
@@ -415,12 +407,7 @@ void NetworkService::applyWifiMode() {
 int NetworkService::nextAutoSlot(uint8_t current) const {
   // AUTO order: home, then (office) hotel, then mobile hotspot as the
   // default last resort. Slots with no saved SSID are skipped.
-  const uint8_t chain[] =
-#if defined(HALO_HOME_BUILD)
-      {0, 1};
-#else
-      {0, 2, 1};
-#endif
+  const uint8_t chain[] = {0, 2, 1};  // home -> hotel -> hotspot
   const Settings& c = settings();
   auto configured = [&c](uint8_t s) -> bool {
     if (s == 0) return c.wifiSsid2[0] != 0 || c.wifiSsid[0] != 0;
@@ -2052,12 +2039,10 @@ void NetworkService::handleApi() {
 }
 
 void NetworkService::loop() {
-#if !defined(HALO_HOME_BUILD)
   // Portal detection only matters on networks that may sit behind a
   // captive portal (hotel / custom). Probing every 30 s on home Wi-Fi
   // or the phone hotspot only blocks the main loop for no benefit.
   if (wifiConnected() && (wifiSlot_ == 2 || wifiSlot_ == 3)) captive().poll();
-#endif
   if (apOn_) dns_.processNextRequest();
   server_.handleClient();
   if (installRequested_ && !updating_) {

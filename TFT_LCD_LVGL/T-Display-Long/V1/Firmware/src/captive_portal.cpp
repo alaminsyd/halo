@@ -1,4 +1,3 @@
-#if !defined(HALO_HOME_BUILD)
 #include "captive_portal.h"
 
 #include <Arduino.h>
@@ -359,4 +358,3 @@ void CaptivePortal::poll() {
     evlog("PORTAL login attempt failed (no usable form/creds)");
   }
 }
-#endif  // !HALO_HOME_BUILD

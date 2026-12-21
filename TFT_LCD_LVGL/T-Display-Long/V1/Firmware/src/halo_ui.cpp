@@ -260,7 +260,6 @@ void HaloUi::begin() {
   buildBle(tiles_[kBlePage]);
   buildSettings(tiles_[kSettingsPage]);
   buildSettings2(tiles_[kSettings2Page]);
-  buildSettings3(tiles_[kSettings3Page]);
   buildSettings5(tiles_[kSettings5Page]);
   buildCustomOverlay();
   buildRemoteOverlay();
@@ -383,6 +382,40 @@ void HaloUi::buildBle(lv_obj_t* tile) {
   }
   bleEmpty_ = text(tile, "No devices seen yet - scanning...", &lv_font_montserrat_14, kMuted);
   lv_obj_align(bleEmpty_, LV_ALIGN_CENTER, 0, 0);
+
+  // BLE broadcast toggle at the bottom of the list.
+  // (settingBlock is defined below buildBle, so style this block inline.)
+  lv_obj_t* bleBlock = lv_obj_create(col);
+  lv_obj_set_width(bleBlock, lv_pct(100));
+  lv_obj_set_height(bleBlock, LV_SIZE_CONTENT);
+  lv_obj_set_style_bg_color(bleBlock, hex(kCard), 0);
+  lv_obj_set_style_bg_opa(bleBlock, LV_OPA_COVER, 0);
+  lv_obj_set_style_border_width(bleBlock, 0, 0);
+  lv_obj_set_style_radius(bleBlock, 14, 0);
+  lv_obj_set_style_pad_all(bleBlock, 10, 0);
+  lv_obj_set_style_shadow_width(bleBlock, 0, 0);
+  lv_obj_set_flex_flow(bleBlock, LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_flex_align(bleBlock, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_set_style_pad_row(bleBlock, 10, 0);
+  lv_obj_clear_flag(bleBlock, LV_OBJ_FLAG_SCROLLABLE);
+  text(bleBlock, "BLE BROADCAST", &lv_font_montserrat_12, kMuted);
+  // pillBtn is defined below buildBle, so construct the pill inline.
+  lv_obj_t* bleBtn = lv_obj_create(bleBlock);
+  lv_obj_set_width(bleBtn, lv_pct(100));
+  lv_obj_set_height(bleBtn, 42);
+  lv_obj_set_style_radius(bleBtn, 14, 0);
+  lv_obj_set_style_border_width(bleBtn, 0, 0);
+  lv_obj_set_style_pad_all(bleBtn, 0, 0);
+  lv_obj_set_style_shadow_width(bleBtn, 0, 0);
+  lv_obj_set_style_bg_color(bleBtn, hex(0x2C3544), LV_PART_MAIN);
+  lv_obj_set_style_bg_opa(bleBtn, LV_OPA_COVER, LV_PART_MAIN);
+  lv_obj_clear_flag(bleBtn, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_add_flag(bleBtn, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_add_event_cb(bleBtn, HaloUi::onToggleTap, LV_EVENT_CLICKED, (void*)(intptr_t)TglBle);
+  tglLabel_[TglBle] = text(bleBtn, "OFF", &lv_font_montserrat_18, kText);
+  lv_obj_center(tglLabel_[TglBle]);
+  lv_obj_clear_flag(tglLabel_[TglBle], LV_OBJ_FLAG_CLICKABLE);
+  tglBtn_[TglBle] = bleBtn;
 }
 
 void HaloUi::refreshBle() {
@@ -942,7 +975,7 @@ void HaloUi::buildSettings(lv_obj_t* tile) {
 
 void HaloUi::buildSettings2(lv_obj_t* tile) {
   buildMenu(tile, kSettings2Page);
-  pageTitle(tile, "DISPLAY AND CLOCK");
+  pageTitle(tile, "PAGE & SENSOR");
   lv_obj_set_flex_align(tile, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 
   auto makeToggle = [&](int id, const char* heading) {
@@ -953,32 +986,12 @@ void HaloUi::buildSettings2(lv_obj_t* tile) {
   };
   makeToggle(TglNight, "NIGHT MODE");
   makeToggle(TglRotation, "PAGE ROTATION");
-  makeToggle(TglClock, "24H CLOCK");
 
+  // Delay timer sits directly under the rotation switch.
   lv_obj_t* intervalBlock = settingBlock(tile, "PAGE INTERVAL");
   stepperRow(intervalBlock, &cycleVal_, HaloUi::onCycleStep, 64);
 
-  lv_obj_t* unitBlock = settingBlock(tile, "TEMPERATURE UNIT");
-  stepperRow(unitBlock, &unitVal_, HaloUi::onUnitStep, 64);
-}
-
-void HaloUi::buildSettings3(lv_obj_t* tile) {
-  buildMenu(tile, kSettings3Page);
-  pageTitle(tile, "SENSORS AND DATA");
-  lv_obj_set_flex_align(tile, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-
-  auto makeToggle = [&](int id, const char* heading) {
-    lv_obj_t* block = settingBlock(tile, heading);
-    lv_obj_t* btn = pillBtn(block, "OFF", HaloUi::onToggleTap, id);
-    tglBtn_[id] = btn;
-    tglLabel_[id] = lv_obj_get_child(btn, 0);
-  };
   makeToggle(TglAsc, "CO2 CALIBRATION");
-  makeToggle(TglHistory, "AQI HISTORY");
-  makeToggle(TglBle, "BLE BROADCAST");
-
-  lv_obj_t* histBlock = settingBlock(tile, "HISTORY INTERVAL");
-  stepperRow(histBlock, &histIntVal_, HaloUi::onHistStep, 64);
 }
 
 namespace {
@@ -1080,9 +1093,7 @@ void HaloUi::buildSettings5(lv_obj_t* tile) {
   };
   modePill("HOME WI-FI", 1);
   modePill("MOBILE HOTSPOT", 2);
-#if !defined(HALO_HOME_BUILD)
   modePill("HOTEL WI-FI", 3);
-#endif
   modePill("AUTO", 0);
   // CUSTOM navigates to the subpage instead of switching mode directly.
   {
@@ -1355,7 +1366,7 @@ void HaloUi::buildAlertOverlay() {
   alertOverlay_ = lv_obj_create(lv_layer_top());
   lv_obj_set_size(alertOverlay_, HALO_LCD_W, HALO_LCD_H);
   lv_obj_align(alertOverlay_, LV_ALIGN_TOP_LEFT, 0, 0);
-  lv_obj_set_style_bg_color(alertOverlay_, hex(0xC62828), 0);
+  lv_obj_set_style_bg_color(alertOverlay_, hex(0xFF0000), 0);
   lv_obj_set_style_bg_opa(alertOverlay_, LV_OPA_COVER, 0);
   lv_obj_set_style_border_width(alertOverlay_, 0, 0);
   lv_obj_set_style_pad_all(alertOverlay_, 24, 0);
@@ -1375,15 +1386,12 @@ void HaloUi::showAlert(const char* message) {
   strncpy(alertText_, message, sizeof(alertText_) - 1);
   alertText_[sizeof(alertText_) - 1] = 0;
   if (alertTextLbl_ != nullptr) {
-    // Short messages get the big face; long ones stay readable.
-    lv_obj_set_style_text_font(alertTextLbl_,
-                               strlen(alertText_) <= 14 ? &lv_font_montserrat_28 : &lv_font_montserrat_18, 0);
     lv_label_set_text(alertTextLbl_, alertText_);
   }
   if (detailOverlay_ != nullptr) lv_obj_add_flag(detailOverlay_, LV_OBJ_FLAG_HIDDEN);
   if (reportOverlay_ != nullptr) lv_obj_add_flag(reportOverlay_, LV_OBJ_FLAG_HIDDEN);
   if (alertOverlay_ != nullptr) {
-    lv_obj_set_style_bg_color(alertOverlay_, hex(0xC62828), 0);
+    lv_obj_set_style_bg_color(alertOverlay_, hex(0xFF0000), 0);
     lv_obj_clear_flag(alertOverlay_, LV_OBJ_FLAG_HIDDEN);
   }
   alertLocked_ = true;
@@ -2032,12 +2040,12 @@ void HaloUi::loop(const UiStatus& status) {
   int swipe = touchTakeSwipe();
   if (alertLocked_) {
     // Alert owns the screen: ignore swipes, pause auto-rotate below,
-    // and flash the background red/dark-red every half second.
+    // and pulsate bright red <-> black at 1 Hz (toggle every 500 ms).
     if (millis() - alertFlashAt_ >= 500 && alertOverlay_ != nullptr) {
       alertFlashAt_ = millis();
       static bool phase = false;
       phase = !phase;
-      lv_obj_set_style_bg_color(alertOverlay_, hex(phase ? 0x8E1414 : 0xC62828), 0);
+      lv_obj_set_style_bg_color(alertOverlay_, hex(phase ? 0x000000 : 0xFF0000), 0);
     }
   } else {
   auto overlayVisible = [](lv_obj_t* o) {
