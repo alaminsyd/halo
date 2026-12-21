@@ -4,6 +4,7 @@
 #include <HTTPClient.h>
 #include <WiFi.h>
 #include <WiFiClient.h>
+#include <WiFiClientSecure.h>
 #include <string.h>
 
 #include "event_log.h"
@@ -97,6 +98,11 @@ bool CaptivePortal::probe(String& body, String& location) {
   http.setFollowRedirects(HTTPC_DISABLE_FOLLOW_REDIRECTS);
   http.useHTTP10(true);
   if (!http.begin(client, "http://captive.apple.com/hotspot-detect.html")) return false;
+  // HTTPClient::header() only returns keys registered here - without this the
+  // Location header of a captive-portal 302 read back as an empty string and
+  // the portal was never detected.
+  static const char* kLocHdr[] = {"Location"};
+  http.collectHeaders(kLocHdr, 1);
   int status = http.GET();
   location = http.header("Location");
   if (status == 200) body = http.getString();
@@ -115,13 +121,19 @@ bool CaptivePortal::submitForm(const String& page, const String& baseUrl) {
   bool inForm = false;
   String action, method;
   struct Field { String name; String value; };
-  Field fields[8];
+  Field fields[16];
   int fieldCount = 0;
   bool sawPassword = false, sawUser = false;
 
   while (true) {
     size_t nextForm = page.indexOf("<form", formPos);
     size_t nextInput = page.indexOf("<input", formPos);
+    size_t nextButton = page.indexOf("<button", formPos);
+    bool isButton = false;
+    if (nextButton != -1 && (nextInput == -1 || nextButton < nextInput)) {
+      nextInput = nextButton;
+      isButton = true;
+    }
     if (!inForm) {
       if (nextForm == -1) break;
       size_t tagEnd = page.indexOf('>', nextForm);
@@ -144,6 +156,14 @@ bool CaptivePortal::submitForm(const String& page, const String& baseUrl) {
     if (attrValue(tag, "name", name) && name.length() > 0) {
       attrValue(tag, "type", type);
       attrValue(tag, "value", val);
+      if (isButton) {
+        if (type.length() == 0) type = "submit";
+        if (val.length() == 0) {
+          size_t endb = page.indexOf("</button", tagEnd);
+          if (endb != -1) val = page.substring(tagEnd + 1, endb);
+          val.trim();
+        }
+      }
       type.toLowerCase();
       bool hidden = type == "hidden";
       bool password = type == "password";
@@ -160,7 +180,7 @@ bool CaptivePortal::submitForm(const String& page, const String& baseUrl) {
       else if (submit) { fill = val.length() ? val : "1"; }
       else if (userLike && !sawUser) { fill = settings().portalUser; sawUser = true; }
       else continue;
-      if (fieldCount < 8) {
+      if (fieldCount < 16) {
         fields[fieldCount].name = name;
         fields[fieldCount].value = fill;
         fieldCount++;
@@ -229,17 +249,31 @@ void CaptivePortal::poll() {
   }
   // Not the Apple success page: a portal is intercepting. Fetch its form if
   // we were redirected elsewhere.
+  if (state_ != PortalState::Failed && state_ != PortalState::LoginOk) {
+    String lshort = location.length() > 56 ? location.substring(0, 56) : location;
+    evlog("PORTAL detected loc=%s", lshort.length() ? lshort.c_str() : "(none)");
+  }
   String page = body, base = "http://captive.apple.com/hotspot-detect.html";
   if (location.length() > 0) {
     String fetched;
     // One extra hop only; most portals serve the form on the redirect target.
-    WiFiClient client;
     HTTPClient http;
     http.setTimeout(4000);
     http.useHTTP10(true);
-    if (http.begin(client, location)) {
-      if (http.GET() == 200) fetched = http.getString();
-      http.end();
+    if (location.startsWith("https://")) {
+      WiFiClientSecure tls;
+      tls.setInsecure();
+      tls.setTimeout(6);
+      if (http.begin(tls, location)) {
+        if (http.GET() == 200) fetched = http.getString();
+        http.end();
+      }
+    } else {
+      WiFiClient client;
+      if (http.begin(client, location)) {
+        if (http.GET() == 200) fetched = http.getString();
+        http.end();
+      }
     }
     if (fetched.length() > 0) { page = fetched; base = location; }
   }
