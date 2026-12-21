@@ -49,6 +49,7 @@ void Settings::defaults() {
   nightStartMin = 0xFFFF;
   nightEndMin = 0xFFFF;
   bleEnabled = true;
+  bleProxyEnabled = true;
   copyStr(bleProxyMacs, sizeof(bleProxyMacs), "A4:C1:38:B0:EB:10");
   portalUser[0] = 0;
   portalPass[0] = 0;
@@ -123,6 +124,7 @@ void Settings::load() {
   nightStartMin = g_prefs.getUShort("nStart", nightStartMin);
   nightEndMin = g_prefs.getUShort("nEnd", nightEndMin);
   bleEnabled = g_prefs.getBool("ble", bleEnabled);
+  bleProxyEnabled = g_prefs.getBool("bprox", bleProxyEnabled);
   g_prefs.getString("bmac", bleProxyMacs, sizeof(bleProxyMacs));
   g_prefs.getString("puser", portalUser, sizeof(portalUser));
   g_prefs.getString("ppass", portalPass, sizeof(portalPass));
@@ -205,6 +207,7 @@ void Settings::save() const {
   g_prefs.putUShort("nStart", nightStartMin);
   g_prefs.putUShort("nEnd", nightEndMin);
   g_prefs.putBool("ble", bleEnabled);
+  g_prefs.putBool("bprox", bleProxyEnabled);
   g_prefs.putString("bmac", bleProxyMacs);
   g_prefs.putString("puser", portalUser);
   g_prefs.putString("ppass", portalPass);

@@ -72,7 +72,7 @@ class HaloUi {
   void watchTap(lv_obj_t* obj, int id);
   void setUnit(uint8_t unit);
   void updateUnitButtons();
-  enum ToggleId : uint8_t { TglNight = 0, TglRotation, TglClock, TglAsc, TglBle, TglBlink, TglHistory };
+  enum ToggleId : uint8_t { TglNight = 0, TglRotation, TglClock, TglAsc, TglBle, TglBlink, TglHistory, TglBleProxy };
   void toggleSetting(ToggleId id);
   void updateToggles();
   void stepCycle(int dir);
@@ -177,7 +177,7 @@ class HaloUi {
   lv_obj_t* unitVal_ = nullptr;
   lv_obj_t* histIntVal_ = nullptr;
   struct BleRow { lv_obj_t* box = nullptr; lv_obj_t* name = nullptr; lv_obj_t* mac = nullptr; lv_obj_t* rssi = nullptr; };
-  static constexpr int kBleRows = 16;
+  static constexpr int kBleRows = 6;
   BleRow bleRows_[kBleRows];
   lv_obj_t* bleStatus_ = nullptr;
   lv_obj_t* bleEmpty_ = nullptr;
@@ -202,8 +202,8 @@ class HaloUi {
   lv_obj_t* custPassTa_ = nullptr;
   lv_obj_t* portalStatus_ = nullptr;
   lv_obj_t* kb_ = nullptr;
-  lv_obj_t* tglBtn_[7] = {};
-  lv_obj_t* tglLabel_[7] = {};
+  lv_obj_t* tglBtn_[8] = {};
+  lv_obj_t* tglLabel_[8] = {};
   lv_obj_t* locTa_ = nullptr;
   lv_obj_t* locStatus_ = nullptr;
   lv_obj_t* cycleVal_ = nullptr;

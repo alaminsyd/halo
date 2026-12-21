@@ -49,7 +49,8 @@ struct Settings {
   char place[48];  // "City, Region" from the lookup; the weather screen shows the city. Empty = use the timezone name
   uint16_t nightStartMin;  // minutes after local midnight; 0xFFFF = follow sunset/sunrise
   uint16_t nightEndMin;
-  bool bleEnabled;  // BLE peripheral + advertisement for ESPHome proxies
+  bool bleEnabled;       // BLE advertisement/service (broadcast on)
+  bool bleProxyEnabled;  // BLE scanning + GATT proxy polling
   char bleProxyMacs[48];  // comma-separated MACs the BLE proxy GATT-polls
   char portalUser[33];    // captive-portal login (hotel Wi-Fi), empty = skip
   char portalPass[33];

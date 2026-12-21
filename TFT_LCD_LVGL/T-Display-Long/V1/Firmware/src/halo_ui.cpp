@@ -368,7 +368,8 @@ void HaloUi::buildBle(lv_obj_t* tile) {
     lv_obj_set_flex_flow(r.box, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(r.box, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_t* left = lv_obj_create(r.box);
-    lv_obj_set_width(left, 200);
+    lv_obj_set_width(left, 0);
+    lv_obj_set_flex_grow(left, 1);
     lv_obj_set_height(left, LV_SIZE_CONTENT);
     lv_obj_set_style_bg_opa(left, LV_OPA_TRANSP, 0);
     lv_obj_set_style_border_width(left, 0, 0);
@@ -383,39 +384,43 @@ void HaloUi::buildBle(lv_obj_t* tile) {
   bleEmpty_ = text(tile, "No devices seen yet - scanning...", &lv_font_montserrat_14, kMuted);
   lv_obj_align(bleEmpty_, LV_ALIGN_CENTER, 0, 0);
 
-  // BLE broadcast toggle at the bottom of the list.
-  // (settingBlock is defined below buildBle, so style this block inline.)
-  lv_obj_t* bleBlock = lv_obj_create(col);
-  lv_obj_set_width(bleBlock, lv_pct(100));
-  lv_obj_set_height(bleBlock, LV_SIZE_CONTENT);
-  lv_obj_set_style_bg_color(bleBlock, hex(kCard), 0);
-  lv_obj_set_style_bg_opa(bleBlock, LV_OPA_COVER, 0);
-  lv_obj_set_style_border_width(bleBlock, 0, 0);
-  lv_obj_set_style_radius(bleBlock, 14, 0);
-  lv_obj_set_style_pad_all(bleBlock, 10, 0);
-  lv_obj_set_style_shadow_width(bleBlock, 0, 0);
-  lv_obj_set_flex_flow(bleBlock, LV_FLEX_FLOW_COLUMN);
-  lv_obj_set_flex_align(bleBlock, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-  lv_obj_set_style_pad_row(bleBlock, 10, 0);
-  lv_obj_clear_flag(bleBlock, LV_OBJ_FLAG_SCROLLABLE);
-  text(bleBlock, "BLE BROADCAST", &lv_font_montserrat_12, kMuted);
-  // pillBtn is defined below buildBle, so construct the pill inline.
-  lv_obj_t* bleBtn = lv_obj_create(bleBlock);
-  lv_obj_set_width(bleBtn, lv_pct(100));
-  lv_obj_set_height(bleBtn, 42);
-  lv_obj_set_style_radius(bleBtn, 14, 0);
-  lv_obj_set_style_border_width(bleBtn, 0, 0);
-  lv_obj_set_style_pad_all(bleBtn, 0, 0);
-  lv_obj_set_style_shadow_width(bleBtn, 0, 0);
-  lv_obj_set_style_bg_color(bleBtn, hex(0x2C3544), LV_PART_MAIN);
-  lv_obj_set_style_bg_opa(bleBtn, LV_OPA_COVER, LV_PART_MAIN);
-  lv_obj_clear_flag(bleBtn, LV_OBJ_FLAG_SCROLLABLE);
-  lv_obj_add_flag(bleBtn, LV_OBJ_FLAG_CLICKABLE);
-  lv_obj_add_event_cb(bleBtn, HaloUi::onToggleTap, LV_EVENT_CLICKED, (void*)(intptr_t)TglBle);
-  tglLabel_[TglBle] = text(bleBtn, "OFF", &lv_font_montserrat_18, kText);
-  lv_obj_center(tglLabel_[TglBle]);
-  lv_obj_clear_flag(tglLabel_[TglBle], LV_OBJ_FLAG_CLICKABLE);
-  tglBtn_[TglBle] = bleBtn;
+  // BLE setting toggles at the bottom of the list: broadcast and proxy.
+  // (settingBlock/pillBtn are defined below buildBle, so build inline.)
+  auto bleToggleBlock = [&](const char* heading, int id) {
+    lv_obj_t* blk = lv_obj_create(col);
+    lv_obj_set_width(blk, lv_pct(100));
+    lv_obj_set_height(blk, LV_SIZE_CONTENT);
+    lv_obj_set_style_bg_color(blk, hex(kCard), 0);
+    lv_obj_set_style_bg_opa(blk, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(blk, 0, 0);
+    lv_obj_set_style_radius(blk, 14, 0);
+    lv_obj_set_style_pad_all(blk, 10, 0);
+    lv_obj_set_style_shadow_width(blk, 0, 0);
+    lv_obj_set_flex_flow(blk, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(blk, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_row(blk, 10, 0);
+    lv_obj_clear_flag(blk, LV_OBJ_FLAG_SCROLLABLE);
+    text(blk, heading, &lv_font_montserrat_12, kMuted);
+    lv_obj_t* btn = lv_obj_create(blk);
+    lv_obj_set_width(btn, lv_pct(100));
+    lv_obj_set_height(btn, 42);
+    lv_obj_set_style_radius(btn, 14, 0);
+    lv_obj_set_style_border_width(btn, 0, 0);
+    lv_obj_set_style_pad_all(btn, 0, 0);
+    lv_obj_set_style_shadow_width(btn, 0, 0);
+    lv_obj_set_style_bg_color(btn, hex(0x2C3544), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(btn, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_clear_flag(btn, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(btn, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(btn, HaloUi::onToggleTap, LV_EVENT_CLICKED, (void*)(intptr_t)id);
+    lv_obj_t* lbl = text(btn, "OFF", &lv_font_montserrat_18, kText);
+    lv_obj_center(lbl);
+    lv_obj_clear_flag(lbl, LV_OBJ_FLAG_CLICKABLE);
+    tglBtn_[id] = btn;
+    tglLabel_[id] = lbl;
+  };
+  bleToggleBlock("BLE BROADCAST", TglBle);
+  bleToggleBlock("BLE PROXY", TglBleProxy);
 }
 
 void HaloUi::refreshBle() {
@@ -1421,6 +1426,7 @@ void HaloUi::toggleSetting(ToggleId id) {
     case TglClock: cfg.clock24h = !cfg.clock24h; on = cfg.clock24h; break;
     case TglAsc: cfg.co2Asc = !cfg.co2Asc; on = cfg.co2Asc; sensors().requestAsc(cfg.co2Asc); break;
     case TglBle: cfg.bleEnabled = !cfg.bleEnabled; on = cfg.bleEnabled; ble().apply(); break;
+    case TglBleProxy: cfg.bleProxyEnabled = !cfg.bleProxyEnabled; on = cfg.bleProxyEnabled; ble().apply(); break;
     case TglBlink: cfg.startupBlink = !cfg.startupBlink; on = cfg.startupBlink; break;
     case TglHistory: cfg.historyEnabled = !cfg.historyEnabled; on = cfg.historyEnabled; break;
     default: return;
@@ -1433,9 +1439,10 @@ void HaloUi::toggleSetting(ToggleId id) {
 
 void HaloUi::updateToggles() {
   const Settings& cfg = settings();
-  const bool states[7] = {cfg.nightMode, cfg.pageRotation, cfg.clock24h,
-                          cfg.co2Asc,     cfg.bleEnabled, cfg.startupBlink, cfg.historyEnabled};
-  for (int i = 0; i < 7; i++) {
+  const bool states[8] = {cfg.nightMode, cfg.pageRotation, cfg.clock24h,
+                          cfg.co2Asc,     cfg.bleEnabled, cfg.startupBlink,
+                          cfg.historyEnabled, cfg.bleProxyEnabled};
+  for (int i = 0; i < 8; i++) {
     if (tglBtn_[i] == nullptr) continue;
     bool on = states[i];
     lv_label_set_text(tglLabel_[i], on ? "ON" : "OFF");

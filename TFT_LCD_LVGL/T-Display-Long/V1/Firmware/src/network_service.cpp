@@ -1070,6 +1070,7 @@ void NetworkService::publishStates(bool force) {
   pubSwitch("page_rotation", cfg.pageRotation);
   pubSwitch("night_mode", cfg.nightMode);
   pubSwitch("ble_broadcast", cfg.bleEnabled);
+  pubSwitch("ble_proxy", cfg.bleProxyEnabled);
   snprintf(topic, sizeof(topic), "%s/text/ble_targets", root_);
   mqtt_.publish(topic, cfg.bleProxyMacs, true);
   auto pubClock = [&](const char* key, uint16_t minutes) {
@@ -1209,8 +1210,9 @@ void NetworkService::handleCmd(const char* cmd, const char* body) {
     copyField(cfg.remoteMqttPass, sizeof(cfg.remoteMqttPass), body);
     save = true;
   } else if (strcmp(cmd, "alert/show") == 0) {
-    // Empty payload releases; any text locks the screen on that message.
-    ui().showAlert(body);
+    // Any text locks the screen; an empty payload is ignored so a stray
+    // tap on SEND with no message cannot silently unlock an active alert.
+    if (body && body[0]) ui().showAlert(body);
   } else if (strcmp(cmd, "alert/release") == 0) {
     ui().releaseAlert();
   } else if (strcmp(cmd, "wifi/mode") == 0) {
@@ -1251,6 +1253,10 @@ void NetworkService::handleCmd(const char* cmd, const char* body) {
     save = true;
   } else if (strcmp(cmd, "switch/ble_broadcast") == 0) {
     cfg.bleEnabled = isOn(body);
+    ble().apply();
+    save = true;
+  } else if (strcmp(cmd, "switch/ble_proxy") == 0) {
+    cfg.bleProxyEnabled = isOn(body);
     ble().apply();
     save = true;
   } else if (strcmp(cmd, "text/ble_targets") == 0) {
@@ -1435,6 +1441,9 @@ void NetworkService::sendSetup() {
   page += "<label class=check><input type=checkbox name=ble value=1";
   if (cfg.bleEnabled) page += " checked";
   page += ">BLE broadcast</label>";
+  page += "<label class=check><input type=checkbox name=bprox value=1";
+  if (cfg.bleProxyEnabled) page += " checked";
+  page += ">BLE proxy scanning</label>";
   page += "<p class=sub>Advertises HALO over Bluetooth and serves every reading on a GATT service, for ESPHome BLE proxies and the Home Assistant Bluetooth integration.</p>";
   page += "<div><label>BLE proxy targets (MACs, comma-separated)</label><input name=bmac value=\"";
   page += htmlEscape(cfg.bleProxyMacs);
@@ -1804,6 +1813,7 @@ void NetworkService::handleSave() {
   if (server_.hasArg("power_form")) {
     cfg.batteryFitted = server_.hasArg("battery");
     cfg.bleEnabled = server_.hasArg("ble");
+    cfg.bleProxyEnabled = server_.hasArg("bprox");
   }
   if (server_.hasArg("bmac")) copyField(cfg.bleProxyMacs, sizeof(cfg.bleProxyMacs), server_.arg("bmac"));
   cfg.save();

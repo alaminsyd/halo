@@ -479,31 +479,41 @@ void BleHub::begin() { poll(); }
 void BleHub::apply() { poll(); }
 
 void BleHub::poll() {
-  bool want = settings().bleEnabled;
-  if (want && !stackUp_) {
+  const Settings& cfg = settings();
+  const bool advWant = cfg.bleEnabled;         // advertise + GATT service
+  const bool proxyWant = cfg.bleProxyEnabled;  // scan + GATT proxy work
+  if ((advWant || proxyWant) && !stackUp_) {
     startStack();
-    startAdv();
-    startScan();
     lastSeenMs_ = sensors().latest().updatedMs;
     lastPushMs_ = millis();
     lastAdvSnapMs_ = millis();
     lastGattTryMs_ = millis();
-    return;
   }
-  if (!want && advOn_ && adv_ != nullptr) {
+  if (advWant && stackUp_ && !advOn_) {
+    startAdv();
+  }
+  if (!advWant && advOn_ && adv_ != nullptr) {
     static_cast<BLEAdvertising*>(adv_)->stop();
     advOn_ = false;
     evlog("BLE advertising stopped");
   }
-  if (want && stackUp_) {
+  if (proxyWant && stackUp_ && !scanOn_) {
+    startScan();
+  }
+  if (!proxyWant && scanOn_ && scan_ != nullptr) {
+    static_cast<BLEScan*>(scan_)->stop();
+    scanOn_ = false;
+    evlog("BLE scan stopped");
+  }
+  if (stackUp_) {
     const Readings& r = sensors().latest();
     uint32_t now = millis();
-    if (r.updatedMs != lastSeenMs_ && now - lastPushMs_ >= 15000) {
+    if (advWant && r.updatedMs != lastSeenMs_ && now - lastPushMs_ >= 15000) {
       lastSeenMs_ = r.updatedMs;
       lastPushMs_ = now;
       pushReadings(r);
     }
-    if (network().mqttConnected()) {
+    if (proxyWant && network().mqttConnected()) {
       if (now - lastAdvSnapMs_ >= 10000) {
         lastAdvSnapMs_ = now;
         publishAdvSnapshot();
