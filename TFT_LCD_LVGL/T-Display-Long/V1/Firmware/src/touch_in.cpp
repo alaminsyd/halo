@@ -257,7 +257,10 @@ void readCb(lv_indev_drv_t*, lv_indev_data_t* data) {
   if (!readPoint(x, y)) {
     // The chip briefly has no report right after an ACK, so one failed
     // read must not end a press: tolerate several before releasing.
-    if (g_tracking && ++g_failRun < 4) {
+    // The CST3530's report cadence after an ACK is slower than the AXS
+    // register read, so give it more slack before dropping the contact.
+    uint8_t failTol = g_chip == TouchChip::Cst ? 8 : 4;
+    if (g_tracking && ++g_failRun < failTol) {
       holdPoint(data, true);
       return;
     }
@@ -282,8 +285,11 @@ void readCb(lv_indev_drv_t*, lv_indev_data_t* data) {
     // Compare with the previous sample, not the first one. A quick swipe moves
     // well over kStablePx per sample along X, which used to restart the count
     // so the swipe was never tracked. Stray reads still jump in Y or reverse
-    // by more than a finger can travel in one sample.
-    if (g_stable == 0 || dx > kJumpPx || dy > kStablePx) {
+    // by more than a finger can travel in one sample. The CST3530 reports
+    // less often than the AXS, so a fast swipe covers more ground between
+    // samples -- allow a wider jump before treating it as a stray.
+    int jumpPx = g_chip == TouchChip::Cst ? 110 : kJumpPx;
+    if (g_stable == 0 || dx > jumpPx || dy > kStablePx) {
       g_runX = x;
       g_runY = y;
       g_stable = 1;
