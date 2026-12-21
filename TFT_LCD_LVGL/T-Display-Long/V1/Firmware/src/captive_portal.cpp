@@ -257,53 +257,80 @@ void CaptivePortal::poll() {
   if (location.length() > 0) {
     String fetched;
     String target = location;
-    // Follow up to 3 redirect hops (the 11os/MikroTik portal 302s from the
-    // wall's redirect URL to the real login page). Plain HTTP first (no TLS
-    // RAM), https via an insecure client only when needed.
-    for (int hop = 0; hop < 5 && fetched.length() == 0; hop++) {
+    // Follow up to 6 redirect hops to the real portal page. https targets are
+    // fetched over https directly (downgrading to http made the server 301
+    // back to itself -> loop); page-level JS redirectors
+    // ("getQueryVariable('redirect')", guestinternet.com) are decoded here.
+    for (int hop = 0; hop < 6 && fetched.length() == 0; hop++) {
       bool tlsNeeded = target.startsWith("https://");
-      String httpUrl = tlsNeeded ? ("http://" + target.substring(8)) : target;
       int code = -1;
       String nextLoc;
-      String usedUrl = httpUrl;
-      {
-        WiFiClient client;
-        HTTPClient h;
-        static const char* kLoc[] = {"Location"};
-        h.collectHeaders(kLoc, 1);
-        h.setTimeout(4000);
-        h.useHTTP10(true);
-        if (h.begin(client, httpUrl)) {
-          code = h.GET();
-          if (code == 200) fetched = h.getString();
-          else if (code >= 300 && code < 400) nextLoc = h.header("Location");
-          h.end();
-        }
-      }
-      if (fetched.length() == 0 && nextLoc.length() == 0 && tlsNeeded) {
+      HTTPClient h;
+      static const char* kLoc[] = {"Location"};
+      h.collectHeaders(kLoc, 1);
+      h.setTimeout(4000);
+      h.useHTTP10(true);
+      if (tlsNeeded) {
         WiFiClientSecure tls;
         tls.setInsecure();
         tls.setTimeout(6);
-        HTTPClient h;
-        static const char* kLoc[] = {"Location"};
-        h.collectHeaders(kLoc, 1);
-        h.setTimeout(4000);
-        h.useHTTP10(true);
         if (h.begin(tls, target)) {
           code = h.GET();
           if (code == 200) fetched = h.getString();
           else if (code >= 300 && code < 400) nextLoc = h.header("Location");
           h.end();
         }
-        usedUrl = target;
+      } else {
+        WiFiClient client;
+        if (h.begin(client, target)) {
+          code = h.GET();
+          if (code == 200) fetched = h.getString();
+          else if (code >= 300 && code < 400) nextLoc = h.header("Location");
+          h.end();
+        }
       }
       String nlshow = nextLoc.length() > 90 ? nextLoc.substring(0, 90) : nextLoc;
       evlog("PORTAL hop%d code=%d next=%s", hop, code, nlshow.length() ? nlshow.c_str() : "-");
-      if (nextLoc.length() > 0) {
-        target = resolveUrl(usedUrl, nextLoc);
-      } else {
-        break;
+      if (nextLoc.length() > 90) {
+        String more = nextLoc.substring(90, 180);
+        evlog("PORTAL hop%d more=%s", hop, more.c_str());
       }
+      if (nextLoc.length() > 0) {
+        target = resolveUrl(target, nextLoc);
+        continue;
+      }
+      // A JS redirector page (no Location header, script sets window.location
+      // from the redirect= query parameter).
+      if (fetched.length() > 0 && fetched.indexOf("getQueryVariable") >= 0) {
+        int q = target.indexOf("redirect=");
+        if (q >= 0) {
+          String v = target.substring(q + 9);
+          int amp = v.indexOf('&');
+          if (amp >= 0) v = v.substring(0, amp);
+          String dec;
+          for (int i = 0; i < (int)v.length(); i++) {
+            char c = v[i];
+            if (c == '%' && i + 2 < (int)v.length()) {
+              auto hv = [](char ch) -> int {
+                if (ch >= '0' && ch <= '9') return ch - '0';
+                if (ch >= 'a' && ch <= 'f') return ch - 'a' + 10;
+                if (ch >= 'A' && ch <= 'F') return ch - 'A' + 10;
+                return -1;
+              };
+              int hi = hv(v[i + 1]), lo = hv(v[i + 2]);
+              if (hi >= 0 && lo >= 0) { dec += (char)((hi << 4) | lo); i += 2; continue; }
+            }
+            dec += c;
+          }
+          evlog("PORTAL js-redirect %s", dec.length() > 60 ? dec.substring(0, 60).c_str() : dec.c_str());
+          if (dec.startsWith("http")) {
+            target = dec;
+            fetched = "";
+            continue;
+          }
+        }
+      }
+      break;
     }
     if (fetched.length() > 0) { page = fetched; base = location; }
   }
