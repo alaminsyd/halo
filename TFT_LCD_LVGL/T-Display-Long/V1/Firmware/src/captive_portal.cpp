@@ -256,38 +256,55 @@ void CaptivePortal::poll() {
   String page = body, base = "http://captive.apple.com/hotspot-detect.html";
   if (location.length() > 0) {
     String fetched;
-    int ch = -1, cs = -1;
-    // The redirect target is usually https://; TLS needs ~2x16 KB of internal
-    // heap (which fails on this RAM-tight board while the portal is being
-    // probed). Try the same URL over plain HTTP first - the hotel wall answers
-    // it - then https via an insecure client as fallback.
-    String httpLoc = location;
-    if (httpLoc.startsWith("https://")) httpLoc = "http://" + httpLoc.substring(8);
-    {
-      WiFiClient client;
-      HTTPClient h1;
-      h1.setTimeout(4000);
-      h1.useHTTP10(true);
-      if (h1.begin(client, httpLoc)) {
-        ch = h1.GET();
-        if (ch == 200) fetched = h1.getString();
-        h1.end();
+    String target = location;
+    // Follow up to 3 redirect hops (the 11os/MikroTik portal 302s from the
+    // wall's redirect URL to the real login page). Plain HTTP first (no TLS
+    // RAM), https via an insecure client only when needed.
+    for (int hop = 0; hop < 3 && fetched.length() == 0; hop++) {
+      bool tlsNeeded = target.startsWith("https://");
+      String httpUrl = tlsNeeded ? ("http://" + target.substring(8)) : target;
+      int code = -1;
+      String nextLoc;
+      String usedUrl = httpUrl;
+      {
+        WiFiClient client;
+        HTTPClient h;
+        static const char* kLoc[] = {"Location"};
+        h.collectHeaders(kLoc, 1);
+        h.setTimeout(4000);
+        h.useHTTP10(true);
+        if (h.begin(client, httpUrl)) {
+          code = h.GET();
+          if (code == 200) fetched = h.getString();
+          else if (code >= 300 && code < 400) nextLoc = h.header("Location");
+          h.end();
+        }
+      }
+      if (fetched.length() == 0 && nextLoc.length() == 0 && tlsNeeded) {
+        WiFiClientSecure tls;
+        tls.setInsecure();
+        tls.setTimeout(6);
+        HTTPClient h;
+        static const char* kLoc[] = {"Location"};
+        h.collectHeaders(kLoc, 1);
+        h.setTimeout(4000);
+        h.useHTTP10(true);
+        if (h.begin(tls, target)) {
+          code = h.GET();
+          if (code == 200) fetched = h.getString();
+          else if (code >= 300 && code < 400) nextLoc = h.header("Location");
+          h.end();
+        }
+        usedUrl = target;
+      }
+      String nlshow = nextLoc.length() > 44 ? nextLoc.substring(0, 44) : nextLoc;
+      evlog("PORTAL hop%d code=%d next=%s", hop, code, nlshow.length() ? nlshow.c_str() : "-");
+      if (nextLoc.length() > 0) {
+        target = resolveUrl(usedUrl, nextLoc);
+      } else {
+        break;
       }
     }
-    if (fetched.length() == 0 && location.startsWith("https://")) {
-      WiFiClientSecure tls;
-      tls.setInsecure();
-      tls.setTimeout(6);
-      HTTPClient h2;
-      h2.setTimeout(4000);
-      h2.useHTTP10(true);
-      if (h2.begin(tls, location)) {
-        cs = h2.GET();
-        if (cs == 200) fetched = h2.getString();
-        h2.end();
-      }
-    }
-    evlog("PORTAL fetch http=%d https=%d len=%d", ch, cs, (int)fetched.length());
     if (fetched.length() > 0) { page = fetched; base = location; }
   }
   if (page.length() > kMaxBody) page = page.substring(0, kMaxBody);
