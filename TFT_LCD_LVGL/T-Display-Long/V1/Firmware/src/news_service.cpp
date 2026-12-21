@@ -131,7 +131,15 @@ bool httpsGet(const char* url, String& body, int timeoutMs) {
     body.reserve((int)kBodyCap);
     WiFiClient* stream = http.getStreamPtr();
     uint8_t buf[512];
+    // Bounded: a stalled or walled socket used to spin here forever while the
+    // whole cycle held the TLS borrow, leaving MQTT disconnected (until a
+    // Wi-Fi bounce killed the socket). Give the body timeoutMs.
+    uint32_t rdStart = millis();
     while (http.connected() && body.length() < kBodyCap) {
+      if (millis() - rdStart > (uint32_t)timeoutMs) {
+        evlog("NEWS read timeout %s len=%d", url, (int)body.length());
+        break;
+      }
       size_t avail = stream->available();
       if (avail == 0) {
         delay(10);

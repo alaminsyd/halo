@@ -613,6 +613,8 @@ void NetworkService::connectMqtt() {
   }
   if (!ok) {
     Serial.printf("MQTT failed rc=%d\n", mqtt_.state());
+    evlog("MQTT connect fail rc=%d heap=%u int=%u", (int)mqtt_.state(),
+          (unsigned)ESP.getFreeHeap(), (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
     return;
   }
   mqtt_.subscribe(cmdFilter_);
@@ -1956,13 +1958,22 @@ void NetworkService::loop() {
   }
 
   if (wifiConnected() && mqttConfigured()) {
+    static uint32_t tlsHeldSince = 0;
+    static uint32_t tlsHeldLogAt = 0;
     if (tlsBorrowed_) {
+      uint32_t nowB = millis();
+      if (tlsHeldSince == 0) { tlsHeldSince = nowB; tlsHeldLogAt = nowB; }
+      else if (nowB - tlsHeldLogAt >= 30000UL) {
+        tlsHeldLogAt = nowB;
+        evlog("TLS borrow held %lus mqtt=%d", (unsigned long)((nowB - tlsHeldSince) / 1000UL), (int)mqtt_.connected());
+      }
       // An HTTPS fetch is borrowing the TLS RAM: keep the session down.
       if (mqtt_.connected()) {
         mqtt_.disconnect();
         mqttTlsClient_.stop();
       }
     } else if (!mqtt_.connected()) {
+      tlsHeldSince = 0;
       // TLS handshakes are heap-tight on this chip; retrying every 5 s
       // thrashes the heap, so back off to 30 s on port 8883.
       uint32_t retryMs = settings().mqttPort == 8883 ? 30000UL : 5000UL;
@@ -1971,7 +1982,8 @@ void NetworkService::loop() {
         connectMqtt();
       }
     } else {
-      mqtt_.loop();
+      tlsHeldSince = 0;
+      if (!mqtt_.loop()) evlog("MQTT loop false st=%d", (int)mqtt_.state());
       if (sensors().history().flushPending()) {
         char batch[960];
         if (sensors().history().nextBatch(batch, sizeof(batch))) {
@@ -2004,6 +2016,16 @@ void NetworkService::loop() {
     }
   }
 
+  {
+    static bool wasMqttUp = false;
+    bool up = mqtt_.connected();
+    if (up != wasMqttUp) {
+      wasMqttUp = up;
+      evlog("MQTT %s heap=%u int=%u", up ? "up" : "down",
+            (unsigned)ESP.getFreeHeap(), (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
+    }
+  }
+
   // Joined the preferred Wi-Fi but the broker is unreachable for 5 min (e.g.
   // a captive portal we could not pass): fall back to the other network.
   if (wifiConnected() && mqttConfigured()) {
@@ -2020,6 +2042,21 @@ void NetworkService::loop() {
     }
   } else {
     wifiNoMqttSince_ = 0;
+  }
+
+  // Self-heal: MQTT down for 90 s while Wi-Fi still reports linked (a mobile
+  // hotspot NAT can die with the station still "connected" - the manual fix
+  // was toggling the Wi-Fi mode). Bounce the station link once.
+  if (!wifiConnected() || !mqttConfigured() || tlsBorrowed_ || mqtt_.connected()) {
+    mqttDownSince_ = 0;
+  } else if (mqttDownSince_ == 0) {
+    mqttDownSince_ = millis();
+  } else if (millis() - mqttDownSince_ > 90000UL) {
+    mqttDownSince_ = 0;
+    evlog("WIFI bounce (mqtt down 90s) rssi=%d", (int)WiFi.RSSI());
+    WiFi.disconnect();
+    vTaskDelay(pdMS_TO_TICKS(100));
+    wifiBeginSlot(wifiSlot_);
   }
 
   if (wifiScanRequest_ && mqtt_.connected()) {

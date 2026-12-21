@@ -102,6 +102,7 @@ class NetworkService {
   bool wifiScanRequest_ = false;
   uint32_t wifiTryAtMs_ = 0;
   uint32_t wifiNoMqttSince_ = 0;
+  uint32_t mqttDownSince_ = 0;
   uint32_t gatewayDownSince_ = 0;
   uint32_t lastUpdateCheckMs_ = 0;
   uint32_t updateReadyMs_ = 0;
