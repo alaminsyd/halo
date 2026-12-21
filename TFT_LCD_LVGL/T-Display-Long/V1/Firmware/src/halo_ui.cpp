@@ -1431,6 +1431,19 @@ void HaloUi::showAlert(const char* message) {
   char text[192] = {};
   char sz[8] = "m", st[8] = "std", md[8] = "text", bg[16] = "#FF0000", fg[16] = "#FFFFFF", hz[8] = "1";
   auto grab = [](const char* body, const char* key, char* out, size_t n) {
+    auto hex4 = [](const char* q) -> int {
+      int v = 0;
+      for (int i = 0; i < 4; i++) {
+        char c = q[i];
+        int d;
+        if (c >= '0' && c <= '9') d = c - '0';
+        else if (c >= 'a' && c <= 'f') d = c - 'a' + 10;
+        else if (c >= 'A' && c <= 'F') d = c - 'A' + 10;
+        else return -1;
+        v = (v << 4) | d;
+      }
+      return v;
+    };
     char pat[24];
     snprintf(pat, sizeof(pat), "\"%s\"", key);
     const char* p = strstr(body, pat);
@@ -1445,18 +1458,51 @@ void HaloUi::showAlert(const char* message) {
     size_t i = 0;
     while (*p && i + 1 < n) {
       if (*p == '"') break;
+      unsigned cp = 0;
       if (*p == '\\' && p[1]) {
-        p++;
-        char c = *p;
-        if (c == 'n') c = '\n';
-        else if (c == 't') c = '\t';
-        else if (c == 'r') c = '\r';
-        // \" \\ \/ pass through as the literal character
-        out[i++] = c;
-        p++;
-        continue;
+        char e = p[1];
+        if (e == 'u') {
+          int h = hex4(p + 2);
+          if (h < 0) { p += 2; continue; }
+          cp = (unsigned)h;
+          p += 6;
+          // surrogate pair
+          if (cp >= 0xD800 && cp <= 0xDBFF && p[0] == '\\' && p[1] == 'u') {
+            int lo = hex4(p + 2);
+            if (lo >= 0xDC00 && lo <= 0xDFFF) {
+              cp = 0x10000u + ((cp - 0xD800u) << 10) + ((unsigned)lo - 0xDC00u);
+              p += 6;
+            }
+          }
+        } else {
+          p += 2;
+          char c = e;
+          if (c == 'n') c = '\n';
+          else if (c == 't') c = '\t';
+          else if (c == 'r') c = '\r';
+          cp = (unsigned char)c;
+        }
+      } else {
+        cp = (unsigned char)*p++;
       }
-      out[i++] = *p++;
+      if (cp < 0x80) {
+        out[i++] = (char)cp;
+      } else if (cp < 0x800) {
+        if (i + 1 >= n) break;
+        out[i++] = (char)(0xC0 | (cp >> 6));
+        out[i++] = (char)(0x80 | (cp & 0x3F));
+      } else if (cp < 0x10000) {
+        if (i + 2 >= n) break;
+        out[i++] = (char)(0xE0 | (cp >> 12));
+        out[i++] = (char)(0x80 | ((cp >> 6) & 0x3F));
+        out[i++] = (char)(0x80 | (cp & 0x3F));
+      } else {
+        if (i + 3 >= n) break;
+        out[i++] = (char)(0xF0 | (cp >> 18));
+        out[i++] = (char)(0x80 | ((cp >> 12) & 0x3F));
+        out[i++] = (char)(0x80 | ((cp >> 6) & 0x3F));
+        out[i++] = (char)(0x80 | (cp & 0x3F));
+      }
     }
     out[i] = 0;
   };
