@@ -887,18 +887,37 @@ void sliderRow(lv_obj_t* parent, lv_obj_t** sliderOut, lv_obj_t** pctOut, void (
 
 // Stepper row: "−" button, centred value label, "+" button. Height 48.
 lv_obj_t* stepperRow(lv_obj_t* parent, lv_obj_t** valueOut, void (*cb)(lv_event_t*), int wEach) {
-  lv_obj_t* row = lv_obj_create(parent);
+  (void)wEach;
+  lv_obj_t* col = lv_obj_create(parent);
+  lv_obj_set_width(col, lv_pct(100));
+  lv_obj_set_height(col, LV_SIZE_CONTENT);
+  lv_obj_set_style_bg_opa(col, LV_OPA_TRANSP, 0);
+  lv_obj_set_style_border_width(col, 0, 0);
+  lv_obj_set_style_pad_all(col, 0, 0);
+  lv_obj_set_style_pad_row(col, 8, 0);
+  lv_obj_set_flex_flow(col, LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_flex_align(col, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_clear_flag(col, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+  // Value display gets its own centred line so it never collides with
+  // the +/- buttons underneath.
+  *valueOut = text(col, "--", &lv_font_montserrat_18, kText);
+  lv_obj_set_width(*valueOut, lv_pct(100));
+  lv_obj_set_style_text_align(*valueOut, LV_TEXT_ALIGN_CENTER, 0);
+  lv_obj_t* row = lv_obj_create(col);
   lv_obj_set_width(row, lv_pct(100));
-  lv_obj_set_height(row, 48);
+  lv_obj_set_height(row, 44);
   lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, 0);
   lv_obj_set_style_border_width(row, 0, 0);
   lv_obj_set_style_pad_all(row, 0, 0);
+  lv_obj_set_style_pad_column(row, 10, 0);
   lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
-  lv_obj_set_flex_align(row, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_set_flex_align(row, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
   lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
   auto makeBtn = [&](const char* labelText, int dir) {
     lv_obj_t* b = lv_obj_create(row);
-    lv_obj_set_size(b, wEach, 48);
+    lv_obj_set_height(b, 44);
+    lv_obj_set_width(b, 0);
+    lv_obj_set_flex_grow(b, 1);
     lv_obj_set_style_radius(b, 14, 0);
     lv_obj_set_style_border_width(b, 0, 0);
     lv_obj_set_style_pad_all(b, 0, 0);
@@ -914,10 +933,10 @@ lv_obj_t* stepperRow(lv_obj_t* parent, lv_obj_t** valueOut, void (*cb)(lv_event_
     return b;
   };
   makeBtn("-", -1);
-  *valueOut = text(row, "--", &lv_font_montserrat_18, kText);
   makeBtn("+", 1);
-  return row;
+  return col;
 }
+
 }  // namespace
 
 void HaloUi::buildSettings(lv_obj_t* tile) {
@@ -1089,7 +1108,7 @@ void HaloUi::buildSettings5(lv_obj_t* tile) {
     lv_obj_clear_flag(b, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(b, HaloUi::onWifiModeTap, LV_EVENT_CLICKED, (void*)(intptr_t)mode);
-    lv_obj_t* m = text(b, labelText, &lv_font_montserrat_16, kText);
+    lv_obj_t* m = text(b, labelText, &lv_font_montserrat_14, kText);
     lv_obj_center(m);
     lv_obj_clear_flag(m, LV_OBJ_FLAG_CLICKABLE);
     wifiPills_[mode] = b;
@@ -1114,7 +1133,7 @@ void HaloUi::buildSettings5(lv_obj_t* tile) {
     lv_obj_clear_flag(b, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(b, HaloUi::onCustomOpen, LV_EVENT_CLICKED, nullptr);
-    lv_obj_t* m = text(b, "CUSTOM >", &lv_font_montserrat_16, kText);
+    lv_obj_t* m = text(b, "CUSTOM >", &lv_font_montserrat_14, kText);
     lv_obj_center(m);
     lv_obj_clear_flag(m, LV_OBJ_FLAG_CLICKABLE);
     wifiPills_[4] = b;
@@ -1135,7 +1154,7 @@ void HaloUi::buildSettings5(lv_obj_t* tile) {
     lv_obj_clear_flag(b, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(b, HaloUi::onRemoteOpen, LV_EVENT_CLICKED, nullptr);
-    lv_obj_t* m = text(b, "REMOTE SERVER >", &lv_font_montserrat_16, kText);
+    lv_obj_t* m = text(b, "REMOTE SERVER >", &lv_font_montserrat_14, kText);
     lv_obj_center(m);
     lv_obj_clear_flag(m, LV_OBJ_FLAG_CLICKABLE);
   }
@@ -1388,15 +1407,53 @@ void HaloUi::buildAlertOverlay() {
 
 void HaloUi::showAlert(const char* message) {
   if (message == nullptr || message[0] == 0) { releaseAlert(); return; }
-  strncpy(alertText_, message, sizeof(alertText_) - 1);
+  // Payload is either plain text (default style) or a flat JSON object:
+  // {"m":"text","size":"s|m|l","bg":"#RRGGBB","fg":"#RRGGBB","hz":"0.5|1|2"}
+  char text[192] = {};
+  char sz[8] = "m", bg[16] = "#FF0000", fg[16] = "#FFFFFF", hz[8] = "1";
+  auto grab = [](const char* body, const char* key, char* out, size_t n) {
+    char pat[24];
+    snprintf(pat, sizeof(pat), "\"%s\":\"", key);
+    const char* p = strstr(body, pat);
+    if (!p) return;
+    p += strlen(pat);
+    size_t i = 0;
+    while (*p && *p != '"' && i + 1 < n) out[i++] = *p++;
+    out[i] = 0;
+  };
+  if (message[0] == '{') {
+    grab(message, "m", text, sizeof(text));
+    grab(message, "size", sz, sizeof(sz));
+    grab(message, "bg", bg, sizeof(bg));
+    grab(message, "fg", fg, sizeof(fg));
+    grab(message, "hz", hz, sizeof(hz));
+  }
+  if (text[0] == 0) strncpy(text, message, sizeof(text) - 1);
+  auto parseHex = [](const char* s, uint32_t dflt) -> uint32_t {
+    if (s[0] != '#' || strlen(s) < 7) return dflt;
+    char* end = nullptr;
+    uint32_t v = strtoul(s + 1, &end, 16);
+    return (end && *end == 0) ? v : dflt;
+  };
+  alertBg_ = parseHex(bg, 0xFF0000);
+  alertFg_ = parseHex(fg, 0xFFFFFF);
+  float hzf = atof(hz);
+  if (hzf < 0.2f) hzf = 1.0f;
+  alertFlashMs_ = (uint16_t)(500.0f / hzf);
+  strncpy(alertText_, text, sizeof(alertText_) - 1);
   alertText_[sizeof(alertText_) - 1] = 0;
   if (alertTextLbl_ != nullptr) {
+    const lv_font_t* f = &lv_font_montserrat_18;
+    if (sz[0] == 's') f = &lv_font_montserrat_14;
+    else if (sz[0] == 'l') f = &lv_font_montserrat_28;
+    lv_obj_set_style_text_font(alertTextLbl_, f, 0);
+    lv_obj_set_style_text_color(alertTextLbl_, hex(alertFg_), 0);
     lv_label_set_text(alertTextLbl_, alertText_);
   }
   if (detailOverlay_ != nullptr) lv_obj_add_flag(detailOverlay_, LV_OBJ_FLAG_HIDDEN);
   if (reportOverlay_ != nullptr) lv_obj_add_flag(reportOverlay_, LV_OBJ_FLAG_HIDDEN);
   if (alertOverlay_ != nullptr) {
-    lv_obj_set_style_bg_color(alertOverlay_, hex(0xFF0000), 0);
+    lv_obj_set_style_bg_color(alertOverlay_, hex(alertBg_), 0);
     lv_obj_clear_flag(alertOverlay_, LV_OBJ_FLAG_HIDDEN);
   }
   alertLocked_ = true;
@@ -2047,12 +2104,12 @@ void HaloUi::loop(const UiStatus& status) {
   int swipe = touchTakeSwipe();
   if (alertLocked_) {
     // Alert owns the screen: ignore swipes, pause auto-rotate below,
-    // and pulsate bright red <-> black at 1 Hz (toggle every 500 ms).
-    if (millis() - alertFlashAt_ >= 500 && alertOverlay_ != nullptr) {
+    // and pulsate the chosen colour <-> black at the chosen rate.
+    if (millis() - alertFlashAt_ >= alertFlashMs_ && alertOverlay_ != nullptr) {
       alertFlashAt_ = millis();
       static bool phase = false;
       phase = !phase;
-      lv_obj_set_style_bg_color(alertOverlay_, hex(phase ? 0x000000 : 0xFF0000), 0);
+      lv_obj_set_style_bg_color(alertOverlay_, hex(phase ? 0x000000 : alertBg_), 0);
     }
   } else {
   auto overlayVisible = [](lv_obj_t* o) {

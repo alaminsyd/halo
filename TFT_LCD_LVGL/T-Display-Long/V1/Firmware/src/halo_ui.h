@@ -177,7 +177,7 @@ class HaloUi {
   lv_obj_t* unitVal_ = nullptr;
   lv_obj_t* histIntVal_ = nullptr;
   struct BleRow { lv_obj_t* box = nullptr; lv_obj_t* name = nullptr; lv_obj_t* mac = nullptr; lv_obj_t* rssi = nullptr; };
-  static constexpr int kBleRows = 6;
+  static constexpr int kBleRows = 5;
   BleRow bleRows_[kBleRows];
   lv_obj_t* bleStatus_ = nullptr;
   lv_obj_t* bleEmpty_ = nullptr;
@@ -186,6 +186,9 @@ class HaloUi {
   lv_obj_t* wifiModeLbl_ = nullptr;
   lv_obj_t* custOverlay_ = nullptr;
   lv_obj_t* remoteOverlay_ = nullptr;
+  uint32_t alertBg_ = 0xFF0000;
+  uint32_t alertFg_ = 0xFFFFFF;
+  uint16_t alertFlashMs_ = 500;
   lv_obj_t* alertOverlay_ = nullptr;
   lv_obj_t* alertTextLbl_ = nullptr;
   bool alertLocked_ = false;
