@@ -373,7 +373,8 @@ void BleHub::pushReadings(const Readings& r) {
 }
 
 void BleHub::publishAdvSnapshot() {
-  static char* body = (char*)heap_caps_malloc(4600, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  constexpr size_t kSnapCap = 4600;
+  static char* body = (char*)heap_caps_malloc(kSnapCap, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   if (body == nullptr) return;  // no PSRAM: skip this snapshot (saves 4.6 KB of .bss)
   JsonDocument doc;
   doc["id"] = network().deviceId();
@@ -408,11 +409,11 @@ void BleHub::publishAdvSnapshot() {
   }
   char topic[64];
   snprintf(topic, sizeof(topic), "%s/ble", network().root());
-  size_t n = serializeJson(doc, body, sizeof(body));
-  if (n > 0 && n < sizeof(body)) {
+  size_t n = serializeJson(doc, body, kSnapCap);
+  if (n > 0 && n < kSnapCap) {
     if (!network().publishBle(topic, body)) evlog("BLE snapshot publish failed len=%u", (unsigned)n);
   } else {
-    evlog("BLE snapshot too big n=%u cap=%u", (unsigned)n, (unsigned)sizeof(body));
+    evlog("BLE snapshot too big n=%u cap=%u", (unsigned)n, (unsigned)kSnapCap);
   }
 }
 
