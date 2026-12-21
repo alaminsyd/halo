@@ -1429,7 +1429,7 @@ void HaloUi::showAlert(const char* message) {
   // Payload is either plain text (default style) or a flat JSON object:
   // {"m":"text","size":"s|m|l","bg":"#RRGGBB","fg":"#RRGGBB","hz":"0.5|1|2"}
   char text[192] = {};
-  char sz[8] = "m", st[8] = "std", md[8] = "text", bg[16] = "#FF0000", fg[16] = "#FFFFFF", hz[8] = "1";
+  char sz[8] = "m", st[8] = "std", md[8] = "text", pt[12] = "tri", bg[16] = "#FF0000", fg[16] = "#FFFFFF", hz[8] = "1";
   auto grab = [](const char* body, const char* key, char* out, size_t n) {
     auto hex4 = [](const char* q) -> int {
       int v = 0;
@@ -1511,6 +1511,7 @@ void HaloUi::showAlert(const char* message) {
     grab(message, "size", sz, sizeof(sz));
     grab(message, "style", st, sizeof(st));
     grab(message, "mode", md, sizeof(md));
+    grab(message, "pattern", pt, sizeof(pt));
     grab(message, "bg", bg, sizeof(bg));
     grab(message, "fg", fg, sizeof(fg));
     grab(message, "hz", hz, sizeof(hz));
@@ -1533,14 +1534,14 @@ void HaloUi::showAlert(const char* message) {
   alertText_[sizeof(alertText_) - 1] = 0;
   if (alertTextLbl_ != nullptr) {
     int si = sz[0] == 's' ? 0 : (sz[0] == 'l' ? 2 : 1);
-    int sti = st[0] == 'b' ? 1 : (st[0] == 's' ? 2 : 0);
-    static const lv_font_t* const kFonts[3][3] = {
+    static const lv_font_t* const kFonts[4][3] = {
         {&alert_f_std14, &alert_f_std18, &alert_f_std28},
         {&alert_f_bold14, &alert_f_bold18, &alert_f_bold28},
         {&alert_f_serif14, &alert_f_serif18, &alert_f_serif28},
+        {&alert_f_mono14, &alert_f_mono18, &alert_f_mono28},
     };
-    // "std"/"s..." collide on 's'; disambiguate: serif uses st=="serif".
-    sti = strcmp(st, "bold") == 0 ? 1 : (strcmp(st, "serif") == 0 ? 2 : 0);
+    int sti = strcmp(st, "bold") == 0 ? 1 : (strcmp(st, "serif") == 0 ? 2
+              : (strcmp(st, "mono") == 0 ? 3 : 0));
     const lv_font_t* f = kFonts[sti][si];
     lv_obj_set_style_text_font(alertTextLbl_, f, 0);
     lv_obj_set_style_text_color(alertTextLbl_, hex(alertFg_), 0);
@@ -1557,17 +1558,21 @@ void HaloUi::showAlert(const char* message) {
   } else if (alertOverlay_ != nullptr) {
     lv_obj_add_flag(alertOverlay_, LV_OBJ_FLAG_HIDDEN);
   }
+  // LED pattern templates: tri, police, fire, ambulance, rainbow,
+  // solid, beacon (see the table in loop()).
+  alertPattern_ = strcmp(pt, "police") == 0 ? 1 : (strcmp(pt, "fire") == 0 ? 2
+                 : (strcmp(pt, "ambulance") == 0 ? 3 : (strcmp(pt, "rainbow") == 0 ? 4
+                 : (strcmp(pt, "solid") == 0 ? 5 : (strcmp(pt, "beacon") == 0 ? 6 : 0)))));
   if (wantLed) {
-    if (!alertLedActive_) {
-      alertRingWasOn_ = ring().power();
-      alertLedActive_ = true;
-    }
+    alertLedActive_ = true;
     alertLedPhase_ = 0;
-    ring().setAlert(true, 255, 0, 0);
+    static const uint8_t kFirst[7][3] = {
+        {255, 0, 0}, {255, 0, 0}, {255, 0, 0}, {255, 0, 0},
+        {255, 0, 0}, {255, 0, 0}, {255, 140, 0}};
+    ring().setAlert(true, kFirst[alertPattern_][0], kFirst[alertPattern_][1], kFirst[alertPattern_][2]);
   } else if (alertLedActive_) {
     ring().setAlert(false, 0, 0, 0);
     alertLedActive_ = false;
-    ring().setPower(alertRingWasOn_);
   }
   alertLocked_ = true;
   alertFlashAt_ = millis();
@@ -1583,7 +1588,6 @@ void HaloUi::releaseAlert() {
   if (alertLedActive_) {
     ring().setAlert(false, 0, 0, 0);
     alertLedActive_ = false;
-    ring().setPower(alertRingWasOn_);
   }
   evlog("ALERT released");
   network().publishAlert();
@@ -2233,9 +2237,28 @@ void HaloUi::loop(const UiStatus& status) {
         lv_obj_set_style_bg_color(alertOverlay_, hex(phase ? 0x000000 : alertBg_), 0);
       }
       if (alertLedActive_) {
-        static const uint8_t kLed[3][3] = {{255, 0, 0}, {255, 255, 255}, {0, 96, 255}};
-        alertLedPhase_ = (uint8_t)((alertLedPhase_ + 1) % 3);
-        ring().setAlert(true, kLed[alertLedPhase_][0], kLed[alertLedPhase_][1], kLed[alertLedPhase_][2]);
+        static const uint8_t kPatterns[7][8][3] = {
+            // 0 tri: red / white / blue
+            {{255, 0, 0}, {255, 255, 255}, {0, 96, 255}},
+            // 1 police: red / blue
+            {{255, 0, 0}, {0, 64, 255}},
+            // 2 fire: red / amber
+            {{255, 0, 0}, {255, 120, 0}},
+            // 3 ambulance: red / white
+            {{255, 0, 0}, {255, 255, 255}},
+            // 4 rainbow wheel
+            {{255, 0, 0}, {255, 128, 0}, {255, 255, 0}, {0, 255, 0},
+             {0, 200, 255}, {0, 80, 255}, {140, 0, 255}, {255, 0, 200}},
+            // 5 solid red
+            {{255, 0, 0}},
+            // 6 beacon: amber / off
+            {{255, 140, 0}, {0, 0, 0}},
+        };
+        static const uint8_t kCounts[7] = {3, 2, 2, 2, 8, 1, 2};
+        uint8_t cnt = kCounts[alertPattern_ > 6 ? 0 : alertPattern_];
+        alertLedPhase_ = (uint8_t)((alertLedPhase_ + 1) % cnt);
+        const uint8_t* col = kPatterns[alertPattern_ > 6 ? 0 : alertPattern_][alertLedPhase_];
+        ring().setAlert(true, col[0], col[1], col[2]);
       }
     }
   }

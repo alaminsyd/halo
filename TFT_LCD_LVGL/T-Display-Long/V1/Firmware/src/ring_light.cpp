@@ -102,6 +102,8 @@ void RingLight::setAlert(bool on, uint8_t r, uint8_t g, uint8_t b) {
     if (!alertOn_) {
       alertOn_ = true;
       alertSavedEffect_ = effect_;
+      alertSavedPower_ = power_;
+      alertSavedHold_ = holdOff_;
       effect_ = RingEffect::None;
     }
     if (!power_) {
@@ -115,7 +117,12 @@ void RingLight::setAlert(bool on, uint8_t r, uint8_t g, uint8_t b) {
     if (!alertOn_) return;
     alertOn_ = false;
     effect_ = alertSavedEffect_;
+    // Restore the exact pre-alert state: off stays off (holdOff_ blocks
+    // the air-quality colour from re-lighting it), on resumes as before.
+    power_ = alertSavedPower_;
+    holdOff_ = alertSavedHold_;
     dirty_ = true;
+    cleared_ = false;
   }
 }
 

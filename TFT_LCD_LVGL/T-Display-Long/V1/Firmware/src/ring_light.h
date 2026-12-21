@@ -62,6 +62,8 @@ class RingLight {
   RingEffect effect_ = RingEffect::None;
   RingEffect alertSavedEffect_ = RingEffect::None;
   bool alertOn_ = false;
+  bool alertSavedPower_ = false;
+  bool alertSavedHold_ = false;
   bool startupFinished_ = false;
   bool startupBlink_ = false;
   bool mqttSeen_ = false;
