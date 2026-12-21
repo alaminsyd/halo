@@ -1,4 +1,5 @@
 #include "halo_ui.h"
+#include "fonts/alert_fonts.h"
 #include "ble_icon.h"
 #include "status_icons.h"
 
@@ -1415,7 +1416,7 @@ void HaloUi::showAlert(const char* message) {
   // Payload is either plain text (default style) or a flat JSON object:
   // {"m":"text","size":"s|m|l","bg":"#RRGGBB","fg":"#RRGGBB","hz":"0.5|1|2"}
   char text[192] = {};
-  char sz[8] = "m", bg[16] = "#FF0000", fg[16] = "#FFFFFF", hz[8] = "1";
+  char sz[8] = "m", st[8] = "std", bg[16] = "#FF0000", fg[16] = "#FFFFFF", hz[8] = "1";
   auto grab = [](const char* body, const char* key, char* out, size_t n) {
     char pat[24];
     snprintf(pat, sizeof(pat), "\"%s\":\"", key);
@@ -1429,6 +1430,7 @@ void HaloUi::showAlert(const char* message) {
   if (message[0] == '{') {
     grab(message, "m", text, sizeof(text));
     grab(message, "size", sz, sizeof(sz));
+    grab(message, "style", st, sizeof(st));
     grab(message, "bg", bg, sizeof(bg));
     grab(message, "fg", fg, sizeof(fg));
     grab(message, "hz", hz, sizeof(hz));
@@ -1448,9 +1450,16 @@ void HaloUi::showAlert(const char* message) {
   strncpy(alertText_, text, sizeof(alertText_) - 1);
   alertText_[sizeof(alertText_) - 1] = 0;
   if (alertTextLbl_ != nullptr) {
-    const lv_font_t* f = &lv_font_montserrat_18;
-    if (sz[0] == 's') f = &lv_font_montserrat_14;
-    else if (sz[0] == 'l') f = &lv_font_montserrat_28;
+    int si = sz[0] == 's' ? 0 : (sz[0] == 'l' ? 2 : 1);
+    int sti = st[0] == 'b' ? 1 : (st[0] == 's' ? 2 : 0);
+    static const lv_font_t* const kFonts[3][3] = {
+        {&alert_f_std14, &alert_f_std18, &alert_f_std28},
+        {&alert_f_bold14, &alert_f_bold18, &alert_f_bold28},
+        {&alert_f_serif14, &alert_f_serif18, &alert_f_serif28},
+    };
+    // "std"/"s..." collide on 's'; disambiguate: serif uses st=="serif".
+    sti = strcmp(st, "bold") == 0 ? 1 : (strcmp(st, "serif") == 0 ? 2 : 0);
+    const lv_font_t* f = kFonts[sti][si];
     lv_obj_set_style_text_font(alertTextLbl_, f, 0);
     lv_obj_set_style_text_color(alertTextLbl_, hex(alertFg_), 0);
     lv_label_set_text(alertTextLbl_, alertText_);
