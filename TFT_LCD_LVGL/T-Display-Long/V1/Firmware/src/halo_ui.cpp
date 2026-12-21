@@ -263,7 +263,7 @@ void HaloUi::begin() {
   buildSettings3(tiles_[kSettings3Page]);
   buildSettings4(tiles_[kSettings4Page]);
   buildSettings5(tiles_[kSettings5Page]);
-  buildSettings6(tiles_[kWifiCustomPage]);
+  buildCustomOverlay();
   updateToggles();
   lv_obj_set_tile_id(tv_, kAirPage, 0, LV_ANIM_OFF);
 
@@ -1047,9 +1047,12 @@ void HaloUi::buildSettings5(lv_obj_t* tile) {
   // subpage); the status line under the block shows the SSID the
   // selection will join. Home Wi-Fi goes direct to HA on the LAN; every
   // other network uses the secured tunnel.
+  // The block grows to fill the tile and its rows distribute evenly, so
+  // the five buttons get real gaps between them and nothing strands at
+  // the bottom of the screen.
   lv_obj_t* modeBlock = settingBlock(tile, "WIFI MODE");
-  lv_obj_set_style_pad_row(modeBlock, 6, 0);
-  wifiModeLbl_ = text(modeBlock, wifiModeText(settings().wifiMode), &lv_font_montserrat_12, kMuted);
+  lv_obj_set_flex_grow(modeBlock, 1);
+  lv_obj_set_flex_align(modeBlock, LV_FLEX_ALIGN_SPACE_EVENLY, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
   auto modePill = [&](const char* labelText, uint8_t mode) -> lv_obj_t* {
     lv_obj_t* b = lv_obj_create(modeBlock);
     lv_obj_set_width(b, lv_pct(100));
@@ -1089,8 +1092,7 @@ void HaloUi::buildSettings5(lv_obj_t* tile) {
     lv_obj_set_style_bg_opa(b, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_clear_flag(b, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_add_event_cb(b, [](lv_event_t*) { ui().showPage(kWifiCustomPage, "custom"); },
-                        LV_EVENT_CLICKED, nullptr);
+    lv_obj_add_event_cb(b, HaloUi::onCustomOpen, LV_EVENT_CLICKED, nullptr);
     lv_obj_t* m = text(b, "CUSTOM >", &lv_font_montserrat_16, kText);
     lv_obj_center(m);
     lv_obj_clear_flag(m, LV_OBJ_FLAG_CLICKABLE);
@@ -1103,11 +1105,22 @@ void HaloUi::buildSettings5(lv_obj_t* tile) {
   refreshWifiStatus();
 }
 
-void HaloUi::buildSettings6(lv_obj_t* tile) {
-  buildMenu(tile, kWifiCustomPage);
-  pageTitle(tile, "CUSTOM NETWORK");
-  lv_obj_set_flex_align(tile, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-  lv_obj_set_style_pad_row(tile, 6, 0);
+void HaloUi::buildCustomOverlay() {
+  // CUSTOM NETWORK is an overlay on top of the Wi-Fi page -- never part
+  // of swipe navigation. It appears only when the CUSTOM button is tapped.
+  custOverlay_ = lv_obj_create(lv_layer_top());
+  lv_obj_set_size(custOverlay_, HALO_LCD_W, HALO_LCD_H);
+  lv_obj_align(custOverlay_, LV_ALIGN_TOP_LEFT, 0, 0);
+  lv_obj_set_style_bg_color(custOverlay_, hex(0x000000), 0);
+  lv_obj_set_style_bg_opa(custOverlay_, LV_OPA_COVER, 0);
+  lv_obj_set_style_border_width(custOverlay_, 0, 0);
+  lv_obj_set_style_pad_left(custOverlay_, 8, 0);
+  lv_obj_set_style_pad_right(custOverlay_, 8, 0);
+  lv_obj_set_style_pad_top(custOverlay_, 8, 0);
+  lv_obj_set_style_pad_bottom(custOverlay_, 14, 0);
+  lv_obj_set_style_pad_row(custOverlay_, 6, 0);
+  lv_obj_set_flex_flow(custOverlay_, LV_FLEX_FLOW_COLUMN);
+  lv_obj_add_flag(custOverlay_, LV_OBJ_FLAG_HIDDEN);
 
   auto fullTa = [&](lv_obj_t* parent, const char* placeholder, bool password) -> lv_obj_t* {
     lv_obj_t* ta = lv_textarea_create(parent);
@@ -1165,15 +1178,18 @@ void HaloUi::buildSettings6(lv_obj_t* tile) {
     return b;
   };
 
+  lv_obj_t* title = text(custOverlay_, "CUSTOM NETWORK", &lv_font_montserrat_12, kText);
+  lv_obj_set_width(title, lv_pct(100));
+  lv_obj_set_style_text_align(title, LV_TEXT_ALIGN_CENTER, 0);
   // CONNECT saves this as the custom network and joins it now; the
   // HOME / MOBILE HOTSPOT / HOTEL entries stay untouched.
-  lv_obj_t* block = settingBlock(tile, "CUSTOM NETWORK");
+  lv_obj_t* block = settingBlock(custOverlay_, "CUSTOM NETWORK");
   custSsidTa_ = fullTa(block, "Network name (SSID)", false);
   if (settings().wifiSsid4[0]) lv_textarea_set_text(custSsidTa_, settings().wifiSsid4);
   custPassTa_ = fullTa(block, "Password (empty for open Wi-Fi)", true);
   greenPill(block, "CONNECT", HaloUi::onCustomConnect, LV_EVENT_CLICKED);
-  greyPill(tile, "< BACK", HaloUi::onCustomBack, LV_EVENT_CLICKED);
-  lv_obj_t* st = text(tile, "SAVES + JOINS NOW", &lv_font_montserrat_12, kMuted);
+  greyPill(custOverlay_, "< BACK", HaloUi::onCustomBack, LV_EVENT_CLICKED);
+  lv_obj_t* st = text(custOverlay_, "SAVES + JOINS NOW", &lv_font_montserrat_12, kMuted);
   lv_obj_set_width(st, lv_pct(100));
   lv_obj_set_style_text_align(st, LV_TEXT_ALIGN_CENTER, 0);
 }
@@ -1415,6 +1431,11 @@ void HaloUi::onWifiModeTap(lv_event_t* e) {
   network().applyWifiMode();
 }
 
+void HaloUi::onCustomOpen(lv_event_t* e) {
+  if (touchDragged()) return;
+  if (ui().custOverlay_ != nullptr) lv_obj_clear_flag(ui().custOverlay_, LV_OBJ_FLAG_HIDDEN);
+}
+
 void HaloUi::onCustomConnect(lv_event_t* e) {
   if (touchDragged()) return;
   HaloUi& self = ui();
@@ -1433,16 +1454,16 @@ void HaloUi::onCustomConnect(lv_event_t* e) {
   cfg.save();
   evlog("SETTING custom wifi %s", ssid);
   if (self.kb_ != nullptr) lv_obj_add_flag(self.kb_, LV_OBJ_FLAG_HIDDEN);
+  if (self.custOverlay_ != nullptr) lv_obj_add_flag(self.custOverlay_, LV_OBJ_FLAG_HIDDEN);
   network().applyWifiMode();
   self.refreshWifiStatus();
-  self.showPage(kSettings5Page, "custom");
 }
 
 void HaloUi::onCustomBack(lv_event_t* e) {
   if (touchDragged()) return;
   HaloUi& self = ui();
   if (self.kb_ != nullptr) lv_obj_add_flag(self.kb_, LV_OBJ_FLAG_HIDDEN);
-  self.showPage(kSettings5Page, "custom back");
+  if (self.custOverlay_ != nullptr) lv_obj_add_flag(self.custOverlay_, LV_OBJ_FLAG_HIDDEN);
 }
 
 
