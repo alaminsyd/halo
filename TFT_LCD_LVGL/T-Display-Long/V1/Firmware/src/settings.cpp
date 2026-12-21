@@ -75,6 +75,12 @@ void Settings::load() {
   g_prefs.getString("ssid2", wifiSsid2, sizeof(wifiSsid2));
   g_prefs.getString("pass2", wifiPass2, sizeof(wifiPass2));
   wifiMode = g_prefs.getUChar("wmode", wifiMode);
+#if defined(HALO_HOME_BUILD)
+  // Home builds have only HOME (slot 0) / MOBILE HOTSPOT (slot 1): a
+  // legacy AUTO (0) setting from an earlier build becomes HOME ONLY, so
+  // there is no auto slot-switching or no-broker fallback after the flash.
+  if (wifiMode == 0) wifiMode = 1;
+#endif
   g_prefs.getString("mhost", mqttHost, sizeof(mqttHost));
   mqttPort = g_prefs.getUShort("mport", mqttPort);
   g_prefs.getString("muser", mqttUser, sizeof(mqttUser));

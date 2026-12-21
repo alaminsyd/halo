@@ -80,10 +80,20 @@ void copyField(char* dst, size_t n, const String& src) {
   dst[n - 1] = 0;
 }
 
+// OTA payload branch on the fork. Home builds publish to `ota`, office
+// builds to `ota-office`, so a unit never offers itself the other variant.
+// Selected by the PlatformIO env (see platformio.ini).
+#if defined(HALO_OFFICE_BUILD)
+const char kVersionUrl[] =
+    "https://raw.githubusercontent.com/alaminsyd/halo/ota-office/firmware-lvgl/version.txt";
+const char kFirmwareUrl[] =
+    "https://raw.githubusercontent.com/alaminsyd/halo/ota-office/firmware-lvgl/firmware.bin";
+#else
 const char kVersionUrl[] =
     "https://raw.githubusercontent.com/alaminsyd/halo/ota/firmware-lvgl/version.txt";
 const char kFirmwareUrl[] =
     "https://raw.githubusercontent.com/alaminsyd/halo/ota/firmware-lvgl/firmware.bin";
+#endif
 
 bool clockReady() {
   return time(nullptr) > 1704067200;
@@ -552,6 +562,9 @@ void NetworkService::onStaReady() {
 }
 
 void NetworkService::tlsBorrow() {
+#if defined(HALO_HOME_BUILD)
+  return;  // home builds never open an MQTT-over-TLS session
+#endif
   const Settings& cfg = settings();
   if (cfg.mqttPort != 8883) return;  // plain MQTT holds no TLS buffers
   // If a second TLS handshake already fits beside the live MQTT session,
@@ -579,7 +592,14 @@ void NetworkService::connectMqtt() {
   // 60 s keepalive: a blocking TLS handshake attempt must not expire
   // an otherwise healthy session.
   mqtt_.setKeepAlive(60);
-  if (cfg.mqttPort == 8883) {
+  // Home builds have no remote connection: MQTT is always plain, whatever
+  // port NVS still holds. Office builds keep the TLS listener on 8883.
+#if defined(HALO_HOME_BUILD)
+  const bool useTls = false;
+#else
+  const bool useTls = (cfg.mqttPort == 8883);
+#endif
+  if (useTls) {
     // TLS listener (remote access). Credentials are encrypted; identity
     // is not pinned because internal RAM cannot afford CA chain parsing
     // alongside the Wi-Fi/BLE stacks.
@@ -593,7 +613,7 @@ void NetworkService::connectMqtt() {
   mqtt_.setServer(cfg.mqttHost, cfg.mqttPort);
   Serial.printf("MQTT connecting to %s:%u\n", cfg.mqttHost, cfg.mqttPort);
   bool ok;
-  if (cfg.mqttPort == 8883) {
+  if (useTls) {
     // Serialise the TLS handshake with the news/quote/update fetches.
     TlsGuard tls(1500);
     if (!tls.ok()) return;  // retry on the next loop pass
@@ -1914,7 +1934,9 @@ void NetworkService::handleApi() {
 }
 
 void NetworkService::loop() {
+#if !defined(HALO_HOME_BUILD)
   if (wifiConnected()) captive().poll();
+#endif
   if (apOn_) dns_.processNextRequest();
   server_.handleClient();
   if (installRequested_ && !updating_) {
@@ -1974,9 +1996,13 @@ void NetworkService::loop() {
       }
     } else if (!mqtt_.connected()) {
       tlsHeldSince = 0;
+#if !defined(HALO_HOME_BUILD)
       // TLS handshakes are heap-tight on this chip; retrying every 5 s
       // thrashes the heap, so back off to 30 s on port 8883.
       uint32_t retryMs = settings().mqttPort == 8883 ? 30000UL : 5000UL;
+#else
+      uint32_t retryMs = 5000UL;
+#endif
       if (millis() - lastMqttTryMs_ > retryMs) {
         lastMqttTryMs_ = millis();
         connectMqtt();

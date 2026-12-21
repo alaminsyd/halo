@@ -9,9 +9,9 @@ struct Settings {
   char deviceName[48];    // HA discovery name; empty = "Halo Air Quality Sensor"
   char wifiSsid[33];
   char wifiPass[65];
-  char wifiSsid2[33];  // optional preferred network (e.g. hotel Wi-Fi); wifiSsid is the fallback
+  char wifiSsid2[33];  // preferred network (office: hotel; home: home Wi-Fi); wifiSsid is the other slot
   char wifiPass2[65];
-  uint8_t wifiMode;    // 0 = auto (hotel, 60 s -> hotspot), 1 = hotel only, 2 = hotspot only
+  uint8_t wifiMode;    // 0 = auto (office only), 1 = preferred only, 2 = fallback only
   char mqttHost[64];
   uint16_t mqttPort;
   char mqttUser[33];
