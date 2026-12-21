@@ -9,7 +9,7 @@
 // Weather from Open-Meteo (https://open-meteo.com), key-less, CC BY 4.0. The
 // screen must show the credit. Values are kept in metric and converted when
 // drawn, so changing the temperature unit does not need a new fetch.
-constexpr int kWxDays = 6;  // today plus five
+constexpr int kWxDays = 7;  // today plus six
 
 struct WxDay {
   uint32_t date;  // local midnight, seconds as served (UTC epoch of the local day start)

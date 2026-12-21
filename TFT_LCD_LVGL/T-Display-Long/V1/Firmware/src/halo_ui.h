@@ -7,6 +7,7 @@
 #include "readings.h"
 #include "weather_page.h"
 #include "news_page.h"
+#include "stock_page.h"
 
 struct UiStatus {
   const Readings* readings;
@@ -39,6 +40,7 @@ class HaloUi {
 
  private:
   void buildMenu(lv_obj_t* tile, int slot);
+  void buildStock(lv_obj_t* tile);
   void buildWeather(lv_obj_t* tile);
   void buildNews(lv_obj_t* tile);
   void buildQuote(lv_obj_t* tile);
@@ -110,21 +112,23 @@ class HaloUi {
   UiStatus lastStatus_{};
   bool haveStatus_ = false;
   // Page order, left to right. Air stays the home page.
-  static constexpr int kPages = 10;
+  static constexpr int kPages = 11;
   static constexpr int kNewsPage = 0;
   static constexpr int kQuotePage = 1;
-  static constexpr int kWeatherPage = 2;
-  static constexpr int kAirPage = 3;
-  static constexpr int kGasPage = 4;
-  static constexpr int kDevicePage = 5;
-  static constexpr int kBlePage = 6;
-  static constexpr int kSettingsPage = 7;
-  static constexpr int kSettings2Page = 8;
-  static constexpr int kSettings5Page = 9;
-  static constexpr int kOverlaySlot = 8;  // detail overlay header icons
-  static constexpr int kReportSlot = 9;   // written-report overlay header icons
+  static constexpr int kStockPage = 2;
+  static constexpr int kWeatherPage = 3;
+  static constexpr int kAirPage = 4;
+  static constexpr int kGasPage = 5;
+  static constexpr int kDevicePage = 6;
+  static constexpr int kBlePage = 7;
+  static constexpr int kSettingsPage = 8;
+  static constexpr int kSettings2Page = 9;
+  static constexpr int kSettings5Page = 10;
+  static constexpr int kOverlaySlot = 11;  // detail overlay header icons
+  static constexpr int kReportSlot = 12;   // written-report overlay header icons
   lv_obj_t* tiles_[kPages] = {};
   lv_obj_t* dots_[kPages] = {};
+  StockPage stockPage_;
   WeatherPage weatherPage_;
   QuotePage quotePage_;
   NewsPage newsPage_;
@@ -177,7 +181,7 @@ class HaloUi {
   lv_obj_t* unitVal_ = nullptr;
   lv_obj_t* histIntVal_ = nullptr;
   struct BleRow { lv_obj_t* box = nullptr; lv_obj_t* name = nullptr; lv_obj_t* mac = nullptr; lv_obj_t* rssi = nullptr; };
-  static constexpr int kBleRows = 5;
+  static constexpr int kBleRows = 6;
   BleRow bleRows_[kBleRows];
   lv_obj_t* bleStatus_ = nullptr;
   lv_obj_t* bleEmpty_ = nullptr;

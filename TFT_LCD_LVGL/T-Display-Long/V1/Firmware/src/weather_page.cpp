@@ -181,7 +181,7 @@ void WeatherPage::onRowLong(lv_event_t* e) {
 
 void WeatherPage::build(lv_obj_t* tile) {
   self_ = this;
-  hero_ = card(tile, LV_PCT(100), 206, 18, 8);
+  hero_ = card(tile, LV_PCT(100), 190, 18, 8);
   lv_obj_set_flex_flow(hero_, LV_FLEX_FLOW_COLUMN);
   lv_obj_set_flex_align(hero_, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
   lv_obj_set_style_pad_row(hero_, 0, 0);
@@ -212,7 +212,7 @@ void WeatherPage::build(lv_obj_t* tile) {
   lv_obj_add_flag(msg_, LV_OBJ_FLAG_HIDDEN);
 
   // Three small stats. The wind chip is wider because "12 km/h" needs the room.
-  lv_obj_t* chips = plain(tile, LV_PCT(100), 46);
+  lv_obj_t* chips = plain(tile, LV_PCT(100), 42);
   lv_obj_set_flex_flow(chips, LV_FLEX_FLOW_ROW);
   lv_obj_set_style_pad_column(chips, 6, 0);
   struct ChipDef { const char* tag; int w; lv_obj_t** value; const lv_font_t* font; } defs[] = {
@@ -221,7 +221,7 @@ void WeatherPage::build(lv_obj_t* tile) {
       {"WIND", 58, &wind_, &lv_font_montserrat_12},
   };
   for (auto& d : defs) {
-    lv_obj_t* c = card(chips, d.w, 46, 12, 3);
+    lv_obj_t* c = card(chips, d.w, 42, 12, 3);
     lv_obj_set_flex_flow(c, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(c, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_row(c, 1, 0);
@@ -230,13 +230,13 @@ void WeatherPage::build(lv_obj_t* tile) {
   }
 
   // Sunrise on the left, sunset on the right: the supplied glyph, then the time.
-  lv_obj_t* sunBox = plain(tile, LV_PCT(100), 40);
+  lv_obj_t* sunBox = plain(tile, LV_PCT(100), 34);
   lv_obj_set_flex_flow(sunBox, LV_FLEX_FLOW_ROW);
   lv_obj_set_flex_align(sunBox, LV_FLEX_ALIGN_SPACE_EVENLY, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
   const lv_img_dsc_t* sunGlyph[2] = {&kSunriseIcon, &kSunsetIcon};
   lv_obj_t** sunTime[2] = {&sunrise_, &sunset_};
   for (int i = 0; i < 2; i++) {
-    lv_obj_t* pair = plain(sunBox, LV_SIZE_CONTENT, 40);
+    lv_obj_t* pair = plain(sunBox, LV_SIZE_CONTENT, 34);
     lv_obj_set_width(pair, LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(pair, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(pair, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
@@ -247,9 +247,9 @@ void WeatherPage::build(lv_obj_t* tile) {
     *sunTime[i] = label(pair, "--", &lv_font_montserrat_14, kText);
   }
 
-  forecast_ = card(tile, LV_PCT(100), 252, 16, 8);
+  forecast_ = card(tile, LV_PCT(100), 300, 16, 8);
   lv_obj_set_style_pad_top(forecast_, 6, 0);
-  lv_obj_t* title = label(forecast_, "NEXT 5 DAYS", &lv_font_montserrat_12, kMuted);
+  lv_obj_t* title = label(forecast_, "NEXT 6 DAYS", &lv_font_montserrat_12, kMuted);
   lv_obj_set_style_text_letter_space(title, 1, 0);
   lv_obj_set_pos(title, 2, 0);
   for (int i = 0; i < kRows; i++) {

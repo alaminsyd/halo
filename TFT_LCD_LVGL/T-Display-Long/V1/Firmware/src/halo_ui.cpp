@@ -247,6 +247,7 @@ void HaloUi::begin() {
     styleTile(tiles_[i]);
   }
 
+  buildStock(tiles_[kStockPage]);
   buildWeather(tiles_[kWeatherPage]);
   weatherPage_.setOpenDetailCallback([](int day) { ui().openWeatherDetail(day); });
   weatherPage_.setOpenReportCallback([](int day) { ui().openWeatherReport(day); });
@@ -338,8 +339,12 @@ void HaloUi::buildNews(lv_obj_t* tile) {
   newsPage_.build(tile);
 }
 
+void HaloUi::buildStock(lv_obj_t* tile) {
+  stockPage_.build(tile);
+}
+
 void HaloUi::buildWeather(lv_obj_t* tile) {
-  lv_obj_set_flex_align(tile, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_set_flex_align(tile, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
   // Full screen: no status-icon / clock header (owner request, all units).
   weatherPage_.build(tile);
 }
@@ -356,7 +361,7 @@ void HaloUi::buildBle(lv_obj_t* tile) {
   lv_obj_align(col, LV_ALIGN_BOTTOM_LEFT, 0, 0);
   lv_obj_set_flex_flow(col, LV_FLEX_FLOW_COLUMN);
   lv_obj_set_flex_align(col, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-  lv_obj_set_style_pad_row(col, 6, 0);
+  lv_obj_set_style_pad_row(col, 4, 0);
   lv_obj_set_style_bg_opa(col, LV_OPA_TRANSP, 0);
   lv_obj_set_style_border_width(col, 0, 0);
   lv_obj_set_style_pad_all(col, 0, 0);
@@ -364,7 +369,7 @@ void HaloUi::buildBle(lv_obj_t* tile) {
   lv_obj_set_scroll_dir(col, LV_DIR_VER);
   for (int i = 0; i < kBleRows; i++) {
     BleRow& r = bleRows_[i];
-    r.box = card(col, 48);
+    r.box = card(col, 44);
     lv_obj_set_flex_flow(r.box, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(r.box, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_t* left = lv_obj_create(r.box);
@@ -394,16 +399,16 @@ void HaloUi::buildBle(lv_obj_t* tile) {
     lv_obj_set_style_bg_opa(blk, LV_OPA_COVER, 0);
     lv_obj_set_style_border_width(blk, 0, 0);
     lv_obj_set_style_radius(blk, 14, 0);
-    lv_obj_set_style_pad_all(blk, 10, 0);
+    lv_obj_set_style_pad_all(blk, 6, 0);
     lv_obj_set_style_shadow_width(blk, 0, 0);
     lv_obj_set_flex_flow(blk, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(blk, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_row(blk, 10, 0);
+    lv_obj_set_style_pad_row(blk, 6, 0);
     lv_obj_clear_flag(blk, LV_OBJ_FLAG_SCROLLABLE);
     text(blk, heading, &lv_font_montserrat_12, kMuted);
     lv_obj_t* btn = lv_obj_create(blk);
     lv_obj_set_width(btn, lv_pct(100));
-    lv_obj_set_height(btn, 42);
+    lv_obj_set_height(btn, 36);
     lv_obj_set_style_radius(btn, 14, 0);
     lv_obj_set_style_border_width(btn, 0, 0);
     lv_obj_set_style_pad_all(btn, 0, 0);
@@ -413,7 +418,7 @@ void HaloUi::buildBle(lv_obj_t* tile) {
     lv_obj_clear_flag(btn, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_flag(btn, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(btn, HaloUi::onToggleTap, LV_EVENT_CLICKED, (void*)(intptr_t)id);
-    lv_obj_t* lbl = text(btn, "OFF", &lv_font_montserrat_18, kText);
+    lv_obj_t* lbl = text(btn, "OFF", &lv_font_montserrat_14, kText);
     lv_obj_center(lbl);
     lv_obj_clear_flag(lbl, LV_OBJ_FLAG_CLICKABLE);
     tglBtn_[id] = btn;
@@ -1776,6 +1781,7 @@ void HaloUi::refreshClock(const UiStatus& status) {
 
 void HaloUi::refresh(const UiStatus& status) {
   refreshBle();
+  stockPage_.refresh();
   if (connSsid_ != nullptr) lv_label_set_text(connSsid_, settings().wifiSsid[0] ? settings().wifiSsid : "--");
   if (connIp_ != nullptr) lv_label_set_text(connIp_, status.ip[0] ? status.ip : "--");
   const Readings& r = *status.readings;

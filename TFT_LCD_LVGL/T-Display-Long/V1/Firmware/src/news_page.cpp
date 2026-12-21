@@ -97,9 +97,14 @@ void NewsPage::build(lv_obj_t* tile) {
   lv_obj_t* head = label(tile, "NEWS OF THE HOUR", &lv_font_montserrat_12, kAccent);
   lv_obj_set_width(head, lv_pct(100));
   lv_obj_set_style_text_align(head, LV_TEXT_ALIGN_CENTER, 0);
+  lv_obj_t* gap = lv_obj_create(tile);
+  lv_obj_remove_style_all(gap);
+  lv_obj_set_width(gap, lv_pct(100));
+  lv_obj_set_height(gap, 6);
+  lv_obj_clear_flag(gap, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
   for (int i = 0; i < kTopNews; i++) {
     Row& r = rows_[i];
-    r.box = card(tile, 88);
+    r.box = card(tile, 92);
     lv_obj_set_flex_flow(r.box, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(r.box, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_all(r.box, 8, 0);

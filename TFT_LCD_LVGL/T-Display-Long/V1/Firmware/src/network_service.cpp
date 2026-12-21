@@ -1,4 +1,5 @@
 #include "network_service.h"
+#include "stock_feed.h"
 
 #include <ESPmDNS.h>
 #include <ArduinoOTA.h>
@@ -693,6 +694,7 @@ void NetworkService::connectMqtt() {
   // HA publishes "online" here when it starts; resend everything so a broker that lost
   // its retained messages doesn't leave stable sensors unknown until they next change.
   mqtt_.subscribe(kHaStatusTopic);
+  mqtt_.subscribe("halo/broadcast/stock");
   mqtt_.publish(statusTopic_, "online", true);
   publishDiscovery();
   publishStates(true);
@@ -1138,6 +1140,10 @@ void NetworkService::publishBacklight() {
 }
 
 void NetworkService::onMqtt(char* topic, uint8_t* payload, unsigned int length) {
+  if (strcmp(topic, "halo/broadcast/stock") == 0) {
+    stockIngest((const char*)payload, length);
+    return;
+  }
   char body[384];
   unsigned int n = length < sizeof(body) - 1 ? length : sizeof(body) - 1;
   memcpy(body, payload, n);
