@@ -374,7 +374,7 @@ uint32_t touchLastActivityMs() { return g_lastActivity; }
 
 void touchBegin() {
   Wire1.begin(PIN_TOUCH_SDA, PIN_TOUCH_SCL);
-  Wire1.setClock(100000);
+  Wire1.setClock(400000);  // fast mode: CST3530/AXS15231B both support it; halves poll time vs 100 kHz
   pinMode(PIN_TOUCH_IRQ, INPUT_PULLUP);
   attachInterrupt(digitalPinToInterrupt(PIN_TOUCH_IRQ), onTouchIrq, FALLING);
 
