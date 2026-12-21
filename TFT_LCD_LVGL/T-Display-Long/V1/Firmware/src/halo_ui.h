@@ -83,6 +83,7 @@ class HaloUi {
   static void onKbReady(lv_event_t* e);
   static void onSavePortalTap(lv_event_t* e);
   static void onSaveWifiTap(lv_event_t* e);
+  static void onUseHotspotTap(lv_event_t* e);
   static void onToggleTap(lv_event_t* e);
   static void onLocSetTap(lv_event_t* e);
   static void onCycleStep(lv_event_t* e);

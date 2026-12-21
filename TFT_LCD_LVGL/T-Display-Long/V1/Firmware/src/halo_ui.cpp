@@ -998,6 +998,9 @@ void HaloUi::buildSettings4(lv_obj_t* tile) {
   wifiPassTa_ = fullTa(netBlock, "Wi-Fi password", true);
   lv_textarea_set_text(wifiPassTa_, settings().wifiPass);
   greenPill(netBlock, "SAVE WI-FI", HaloUi::onSaveWifiTap, LV_EVENT_CLICKED);
+  // Local control: drop the preferred (hotel) network and boot straight into
+  // the Wi-Fi network saved above (e.g. the iPhone hotspot).
+  greyPill(netBlock, "SWITCH TO HOTSPOT", HaloUi::onUseHotspotTap, LV_EVENT_CLICKED);
   greyPill(netBlock, "REBOOT (HOLD)", HaloUi::onRebootHold, LV_EVENT_LONG_PRESSED);
 }
 
@@ -1253,6 +1256,16 @@ void HaloUi::onSaveWifiTap(lv_event_t* e) {
   cfg.wifiPass2[0] = 0;
   cfg.save();
   evlog("SETTING wifi saved (%s), rebooting", cfg.wifiSsid);
+  network().requestReboot();
+}
+
+void HaloUi::onUseHotspotTap(lv_event_t* e) {
+  if (touchDragged()) return;
+  Settings& cfg = settings();
+  cfg.wifiSsid2[0] = 0;
+  cfg.wifiPass2[0] = 0;
+  cfg.save();
+  evlog("SETTING wifi: hotel network cleared, using saved network only, rebooting");
   network().requestReboot();
 }
 
