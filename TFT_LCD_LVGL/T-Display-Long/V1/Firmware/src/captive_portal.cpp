@@ -278,6 +278,18 @@ void CaptivePortal::poll() {
     if (fetched.length() > 0) { page = fetched; base = location; }
   }
   if (page.length() > kMaxBody) page = page.substring(0, kMaxBody);
+  {
+    char snip[72];
+    int sn = 0;
+    for (int i = 0; i < (int)page.length() && sn < 66; i++) {
+      char c = page[i];
+      if (c == '\n' || c == '\r' || c == '\t') c = ' ';
+      if ((unsigned char)c < 0x20 || (unsigned char)c > 0x7e) c = '.';
+      snip[sn++] = c;
+    }
+    snip[sn] = 0;
+    evlog("PORTAL page len=%d [%s]", (int)page.length(), snip);
+  }
   // First detected portal is submitted at once; retries are rate-limited.
   if (lastAttemptMs_ != 0 && now - lastAttemptMs_ < kAttemptMs) return;
   if (submitForm(page, base)) {
