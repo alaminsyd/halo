@@ -33,7 +33,7 @@ printf '%s\n' "$VER" > "$WT/firmware-lvgl/version.txt"
 git -C "$WT" add firmware-lvgl
 git -C "$WT" -c user.name="Al Amin" -c user.email="86960015+alaminsyd@users.noreply.github.com" \
   commit -q -m "OTA payload $VER ($BRANCH, $PIO_ENV)"
-git -C "$WT" push -q -f origin HEAD:"$BRANCH"
+git -C "$WT" push -q -f origin HEAD:refs/heads/"$BRANCH"
 git -C "$ROOT" worktree remove --force "$WT"
 echo "Published OTA $VER ($PIO_ENV) to alaminsyd/halo $BRANCH."
 
