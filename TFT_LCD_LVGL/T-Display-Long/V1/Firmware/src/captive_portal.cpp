@@ -260,7 +260,7 @@ void CaptivePortal::poll() {
     // Follow up to 3 redirect hops (the 11os/MikroTik portal 302s from the
     // wall's redirect URL to the real login page). Plain HTTP first (no TLS
     // RAM), https via an insecure client only when needed.
-    for (int hop = 0; hop < 3 && fetched.length() == 0; hop++) {
+    for (int hop = 0; hop < 5 && fetched.length() == 0; hop++) {
       bool tlsNeeded = target.startsWith("https://");
       String httpUrl = tlsNeeded ? ("http://" + target.substring(8)) : target;
       int code = -1;
@@ -297,7 +297,7 @@ void CaptivePortal::poll() {
         }
         usedUrl = target;
       }
-      String nlshow = nextLoc.length() > 44 ? nextLoc.substring(0, 44) : nextLoc;
+      String nlshow = nextLoc.length() > 90 ? nextLoc.substring(0, 90) : nextLoc;
       evlog("PORTAL hop%d code=%d next=%s", hop, code, nlshow.length() ? nlshow.c_str() : "-");
       if (nextLoc.length() > 0) {
         target = resolveUrl(usedUrl, nextLoc);
