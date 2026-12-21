@@ -265,6 +265,7 @@ void HaloUi::begin() {
   buildSettings5(tiles_[kSettings5Page]);
   buildCustomOverlay();
   buildRemoteOverlay();
+  buildAlertOverlay();
   updateToggles();
   lv_obj_set_tile_id(tv_, kAirPage, 0, LV_ANIM_OFF);
 
@@ -1344,6 +1345,58 @@ void HaloUi::onRemoteSave(lv_event_t* e) {
   network().publishTelemetry();
 }
 
+void HaloUi::buildAlertOverlay() {
+  // Full-screen alert lock: pushed from Home Assistant over MQTT
+  // (alert/show). Sits on lv_layer_top above every page and overlay
+  // until alert/release arrives. RAM-only -- a reboot clears it.
+  alertOverlay_ = lv_obj_create(lv_layer_top());
+  lv_obj_set_size(alertOverlay_, HALO_LCD_W, HALO_LCD_H);
+  lv_obj_align(alertOverlay_, LV_ALIGN_TOP_LEFT, 0, 0);
+  lv_obj_set_style_bg_color(alertOverlay_, hex(0xC62828), 0);
+  lv_obj_set_style_bg_opa(alertOverlay_, LV_OPA_COVER, 0);
+  lv_obj_set_style_border_width(alertOverlay_, 0, 0);
+  lv_obj_set_style_pad_all(alertOverlay_, 24, 0);
+  lv_obj_set_flex_flow(alertOverlay_, LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_flex_align(alertOverlay_, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_add_flag(alertOverlay_, LV_OBJ_FLAG_HIDDEN);
+  alertTextLbl_ = text(alertOverlay_, "", &lv_font_montserrat_18, 0xFFFFFF);
+  lv_obj_set_width(alertTextLbl_, lv_pct(100));
+  lv_obj_set_style_text_align(alertTextLbl_, LV_TEXT_ALIGN_CENTER, 0);
+  lv_label_set_long_mode(alertTextLbl_, LV_LABEL_LONG_WRAP);
+  lv_obj_set_style_text_line_space(alertTextLbl_, 6, 0);
+  lv_obj_clear_flag(alertTextLbl_, LV_OBJ_FLAG_CLICKABLE);
+}
+
+void HaloUi::showAlert(const char* message) {
+  if (message == nullptr || message[0] == 0) { releaseAlert(); return; }
+  strncpy(alertText_, message, sizeof(alertText_) - 1);
+  alertText_[sizeof(alertText_) - 1] = 0;
+  if (alertTextLbl_ != nullptr) {
+    // Short messages get the big face; long ones stay readable.
+    lv_obj_set_style_text_font(alertTextLbl_,
+                               strlen(alertText_) <= 14 ? &lv_font_montserrat_28 : &lv_font_montserrat_18, 0);
+    lv_label_set_text(alertTextLbl_, alertText_);
+  }
+  if (detailOverlay_ != nullptr) lv_obj_add_flag(detailOverlay_, LV_OBJ_FLAG_HIDDEN);
+  if (reportOverlay_ != nullptr) lv_obj_add_flag(reportOverlay_, LV_OBJ_FLAG_HIDDEN);
+  if (alertOverlay_ != nullptr) {
+    lv_obj_set_style_bg_color(alertOverlay_, hex(0xC62828), 0);
+    lv_obj_clear_flag(alertOverlay_, LV_OBJ_FLAG_HIDDEN);
+  }
+  alertLocked_ = true;
+  alertFlashAt_ = millis();
+  evlog("ALERT locked: %s", alertText_);
+  network().publishAlert();
+}
+
+void HaloUi::releaseAlert() {
+  if (!alertLocked_) return;
+  alertLocked_ = false;
+  if (alertOverlay_ != nullptr) lv_obj_add_flag(alertOverlay_, LV_OBJ_FLAG_HIDDEN);
+  evlog("ALERT released");
+  network().publishAlert();
+}
+
 void HaloUi::toggleSetting(ToggleId id) {
   Settings& cfg = settings();
   bool on = false;
@@ -1974,6 +2027,16 @@ void HaloUi::loop(const UiStatus& status) {
     closeBias();
   }
   int swipe = touchTakeSwipe();
+  if (alertLocked_) {
+    // Alert owns the screen: ignore swipes, pause auto-rotate below,
+    // and flash the background red/dark-red every half second.
+    if (millis() - alertFlashAt_ >= 500 && alertOverlay_ != nullptr) {
+      alertFlashAt_ = millis();
+      static bool phase = false;
+      phase = !phase;
+      lv_obj_set_style_bg_color(alertOverlay_, hex(phase ? 0x8E1414 : 0xC62828), 0);
+    }
+  } else {
   auto overlayVisible = [](lv_obj_t* o) {
     return o != nullptr && !lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN);
   };
@@ -1984,6 +2047,7 @@ void HaloUi::loop(const UiStatus& status) {
   } else if (biasEdit_ < 0) {
     if (swipe > 0) nextPage();
     else if (swipe < 0) prevPage();
+  }
   }
   if (status.readings == nullptr) return;
   uint32_t now = millis();
@@ -2009,7 +2073,9 @@ void HaloUi::loop(const UiStatus& status) {
   const Settings& cfg = settings();
   uint32_t quiet = touchLastActivityMs();
   uint32_t intervalMs = (uint32_t)cfg.pageIntervalS * 1000UL;
-  if (!cfg.pageRotation || cfg.pageIntervalS == 0) {
+  if (alertLocked_) {
+    // Hold the current page; the alert overlay covers it anyway.
+  } else if (!cfg.pageRotation || cfg.pageIntervalS == 0) {
     if (!heldMain_) {
       if (page_ != kAirPage) showPage(kAirPage, "hold-main");
       heldMain_ = true;

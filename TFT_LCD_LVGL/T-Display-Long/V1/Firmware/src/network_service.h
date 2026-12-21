@@ -27,6 +27,7 @@ class NetworkService {
   bool takeReboot();
   void requestReboot() { reboot_ = true; }
   void publishTelemetry();
+  void publishAlert();  // retained <id>/alert {locked, message}
   void forgetWifi();
   // Captive-portal login status: 0 idle, 1 online, 2 login ok, 3 failed.
   int portalState() const { return (int)captive().state(); }

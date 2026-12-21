@@ -32,6 +32,10 @@ class HaloUi {
   void loop(const UiStatus& status);
   void nextPage();
   void prevPage();
+  void showAlert(const char* message);
+  void releaseAlert();
+  bool alertLocked() const { return alertLocked_; }
+  const char* alertText() const { return alertText_; }
 
  private:
   void buildMenu(lv_obj_t* tile, int slot);
@@ -56,6 +60,7 @@ class HaloUi {
   void buildSettings5(lv_obj_t* tile);
   void buildCustomOverlay();  // CUSTOM NETWORK subpage: overlay, not a tile
   void buildRemoteOverlay();  // REMOTE MQTT SERVER settings: overlay
+  void buildAlertOverlay();   // full-screen red alert lock overlay
   void refreshWifiStatus();
   void refresh(const UiStatus& status);
   void refreshClock(const UiStatus& status);
@@ -185,6 +190,11 @@ class HaloUi {
   lv_obj_t* wifiModeLbl_ = nullptr;
   lv_obj_t* custOverlay_ = nullptr;
   lv_obj_t* remoteOverlay_ = nullptr;
+  lv_obj_t* alertOverlay_ = nullptr;
+  lv_obj_t* alertTextLbl_ = nullptr;
+  bool alertLocked_ = false;
+  uint32_t alertFlashAt_ = 0;
+  char alertText_[256] = {};
   lv_obj_t* remoteHostTa_ = nullptr;
   lv_obj_t* remotePortTa_ = nullptr;
   lv_obj_t* remoteUserTa_ = nullptr;

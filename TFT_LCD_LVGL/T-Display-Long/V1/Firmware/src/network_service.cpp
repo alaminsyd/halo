@@ -27,6 +27,7 @@
 #include "tls_lock.h"
 #include "weather_service.h"
 #include "news_service.h"
+#include "halo_ui.h"
 
 namespace {
 
@@ -710,6 +711,7 @@ void NetworkService::connectMqtt() {
   publishStates(true);
   publishRing();
   publishBacklight();
+  publishAlert();
   sensors().history().startFlush();
   lastDiscoveryMs_ = millis();
   lastStateMs_ = millis();
@@ -1219,6 +1221,11 @@ void NetworkService::handleCmd(const char* cmd, const char* body) {
   } else if (strcmp(cmd, "text/remote_pass") == 0) {
     copyField(cfg.remoteMqttPass, sizeof(cfg.remoteMqttPass), body);
     save = true;
+  } else if (strcmp(cmd, "alert/show") == 0) {
+    // Empty payload releases; any text locks the screen on that message.
+    ui().showAlert(body);
+  } else if (strcmp(cmd, "alert/release") == 0) {
+    ui().releaseAlert();
   } else if (strcmp(cmd, "wifi/mode") == 0) {
     int m = atoi(body);
     if (m >= 0 && m <= 4) { cfg.wifiMode = (uint8_t)m; save = true; applyMode = true; }
@@ -1391,6 +1398,18 @@ void NetworkService::handleCmd(const char* cmd, const char* body) {
     }
   }
   if (applyMode) applyWifiMode();
+}
+
+void NetworkService::publishAlert() {
+  if (!mqtt_.connected()) return;
+  JsonDocument doc;
+  doc["locked"] = ui().alertLocked();
+  doc["message"] = ui().alertText();
+  char topic[64];
+  snprintf(topic, sizeof(topic), "%s/alert", root_);
+  char body[96];
+  size_t n = serializeJson(doc, body, sizeof(body));
+  if (n > 0 && n < sizeof(body)) mqtt_.publish(topic, body, true);
 }
 
 void NetworkService::publishTelemetry() {
