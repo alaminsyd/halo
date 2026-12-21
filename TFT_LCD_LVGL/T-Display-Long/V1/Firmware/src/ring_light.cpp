@@ -104,6 +104,10 @@ void RingLight::setAlert(bool on, uint8_t r, uint8_t g, uint8_t b) {
       alertSavedEffect_ = effect_;
       alertSavedPower_ = power_;
       alertSavedHold_ = holdOff_;
+      alertSavedCustom_ = customColor_;
+      alertSavedR_ = red_;
+      alertSavedG_ = green_;
+      alertSavedB_ = blue_;
       effect_ = RingEffect::None;
     }
     if (!power_) {
@@ -118,9 +122,14 @@ void RingLight::setAlert(bool on, uint8_t r, uint8_t g, uint8_t b) {
     alertOn_ = false;
     effect_ = alertSavedEffect_;
     // Restore the exact pre-alert state: off stays off (holdOff_ blocks
-    // the air-quality colour from re-lighting it), on resumes as before.
+    // the air-quality colour from re-lighting it), on resumes with its
+    // previous colour/custom-colour flag (not the alert's last colour).
     power_ = alertSavedPower_;
     holdOff_ = alertSavedHold_;
+    customColor_ = alertSavedCustom_;
+    red_ = alertSavedR_;
+    green_ = alertSavedG_;
+    blue_ = alertSavedB_;
     dirty_ = true;
     cleared_ = false;
   }
@@ -228,7 +237,9 @@ void RingLight::render(uint32_t now, bool startupRainbow) {
     return;
   }
 
-  for (int i = 0; i < RING_LED_COUNT; i++) setPixel(i, red_, green_, blue_, brightness_);
+  // Alerts render at full scale so the ring colour matches the screen.
+  uint8_t scale = alertOn_ ? 255 : brightness_;
+  for (int i = 0; i < RING_LED_COUNT; i++) setPixel(i, red_, green_, blue_, scale);
 }
 
 void RingLight::markStage(uint8_t stage, uint32_t elapsedUs) {

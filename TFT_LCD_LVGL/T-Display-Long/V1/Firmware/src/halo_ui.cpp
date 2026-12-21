@@ -1567,6 +1567,8 @@ void HaloUi::showAlert(const char* message) {
     if (alertOverlay_ != nullptr) {
       lv_obj_set_style_bg_color(alertOverlay_, hex(initBg), 0);
       lv_obj_clear_flag(alertOverlay_, LV_OBJ_FLAG_HIDDEN);
+      // Finish the screen flush first so the ring and screen change together.
+      lv_refr_now(lv_disp_get_default());
     }
   } else if (alertOverlay_ != nullptr) {
     lv_obj_add_flag(alertOverlay_, LV_OBJ_FLAG_HIDDEN);
@@ -1579,6 +1581,7 @@ void HaloUi::showAlert(const char* message) {
   } else if (alertLedActive_) {
     ring().setAlert(false, 0, 0, 0);
     alertLedActive_ = false;
+    ring().setPower(settings().ringOn);
   }
   alertLocked_ = true;
   alertFlashAt_ = millis();
@@ -1595,6 +1598,9 @@ void HaloUi::releaseAlert() {
     ring().setAlert(false, 0, 0, 0);
     alertLedActive_ = false;
   }
+  // Return the ring to its configured default: off unless the ring option
+  // is enabled, in which case the normal air-quality colour resumes.
+  ring().setPower(settings().ringOn);
   evlog("ALERT released");
   network().publishAlert();
 }
@@ -2241,6 +2247,7 @@ void HaloUi::loop(const UiStatus& status) {
       alertFlashAt_ = millis();
       bool ledColSet = false;
       uint32_t ledCol = 0;
+      uint8_t ledRGB[3] = {0, 0, 0};
       if (alertLedActive_) {
         static const uint8_t kPatterns[7][8][3] = {
             // 0 tri: red / white / blue
@@ -2263,19 +2270,23 @@ void HaloUi::loop(const UiStatus& status) {
         uint8_t cnt = kCounts[alertPattern_ > 6 ? 0 : alertPattern_];
         alertLedPhase_ = (uint8_t)((alertLedPhase_ + 1) % cnt);
         const uint8_t* col = kPatterns[alertPattern_ > 6 ? 0 : alertPattern_][alertLedPhase_];
-        ring().setAlert(true, col[0], col[1], col[2]);
         ledCol = ((uint32_t)col[0] << 16) | ((uint32_t)col[1] << 8) | col[2];
         ledColSet = true;
+        ledRGB[0] = col[0]; ledRGB[1] = col[1]; ledRGB[2] = col[2];
       }
       if (alertOnScreen_ && alertOverlay_ != nullptr) {
         if (ledColSet) {
           lv_obj_set_style_bg_color(alertOverlay_, hex(ledCol), 0);
+          // Flush the new screen colour BEFORE changing the ring, so both
+          // appear together instead of the ring leading by one refresh.
+          lv_refr_now(lv_disp_get_default());
         } else {
           static bool phase = false;
           phase = !phase;
           lv_obj_set_style_bg_color(alertOverlay_, hex(phase ? 0x000000 : alertBg_), 0);
         }
       }
+      if (ledColSet) ring().setAlert(true, ledRGB[0], ledRGB[1], ledRGB[2]);
     }
   }
   if (alertLocked_ && alertOnScreen_) {

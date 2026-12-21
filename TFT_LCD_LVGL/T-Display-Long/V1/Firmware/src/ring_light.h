@@ -64,6 +64,10 @@ class RingLight {
   bool alertOn_ = false;
   bool alertSavedPower_ = false;
   bool alertSavedHold_ = false;
+  bool alertSavedCustom_ = false;
+  uint8_t alertSavedR_ = 255;
+  uint8_t alertSavedG_ = 255;
+  uint8_t alertSavedB_ = 255;
   bool startupFinished_ = false;
   bool startupBlink_ = false;
   bool mqttSeen_ = false;
