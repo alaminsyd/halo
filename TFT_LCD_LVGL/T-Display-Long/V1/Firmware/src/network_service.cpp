@@ -542,6 +542,9 @@ void NetworkService::onStaReady() {
 void NetworkService::tlsBorrow() {
   const Settings& cfg = settings();
   if (cfg.mqttPort != 8883) return;  // plain MQTT holds no TLS buffers
+  // If a second TLS handshake already fits beside the live MQTT session,
+  // keep the session up (dropping it is what showed as MQTT flapping).
+  if (heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) >= 33000UL) return;
   tlsBorrowed_++;
   if (tlsBorrowed_ > 1) return;  // already borrowed by an outer scope
   // The main loop notices the flag and drops the TLS session (never

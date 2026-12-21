@@ -152,7 +152,7 @@ NewsService& newsSvc() { return g_news; }
 
 void NewsService::begin() {
   lock_ = xSemaphoreCreateMutex();
-  xTaskCreatePinnedToCore(taskEntry, "news", 12288, this, 1, nullptr, 0);
+  xTaskCreatePinnedToCore(taskEntry, "news", 9216, this, 1, nullptr, 0);
 }
 
 void NewsService::taskEntry(void* arg) { static_cast<NewsService*>(arg)->run(); }

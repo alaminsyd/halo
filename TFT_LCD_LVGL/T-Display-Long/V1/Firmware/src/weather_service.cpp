@@ -76,7 +76,7 @@ void WeatherService::begin() {
   lock_ = xSemaphoreCreateMutex();
   // Core 0 runs the Wi-Fi stack. The Arduino loop, display and touch stay on
   // core 1, so a slow handshake never stalls them.
-  xTaskCreatePinnedToCore(taskEntry, "weather", 12288, this, 1, nullptr, 0);
+  xTaskCreatePinnedToCore(taskEntry, "weather", 9216, this, 1, nullptr, 0);
 }
 
 void WeatherService::taskEntry(void* arg) { static_cast<WeatherService*>(arg)->run(); }
