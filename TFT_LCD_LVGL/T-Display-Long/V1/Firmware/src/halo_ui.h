@@ -196,6 +196,10 @@ class HaloUi {
   lv_obj_t* alertOverlay_ = nullptr;
   lv_obj_t* alertTextLbl_ = nullptr;
   bool alertLocked_ = false;
+  bool alertOnScreen_ = false;      // text/both show the overlay; light-only does not
+  bool alertLedActive_ = false;
+  bool alertRingWasOn_ = false;
+  uint8_t alertLedPhase_ = 0;
   uint32_t alertFlashAt_ = 0;
   char alertText_[256] = {};
   lv_obj_t* remoteHostTa_ = nullptr;

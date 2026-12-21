@@ -78,6 +78,7 @@ void RingLight::setColor(uint8_t r, uint8_t g, uint8_t b) {
 }
 
 void RingLight::showAir(uint8_t r, uint8_t g, uint8_t b) {
+  if (alertOn_) return;
   if (holdOff_) return;
   if (!power_) {
     if (brightness_ == 0) brightness_ = 160;
@@ -91,8 +92,31 @@ void RingLight::showAir(uint8_t r, uint8_t g, uint8_t b) {
 }
 
 void RingLight::setUserColor(uint8_t r, uint8_t g, uint8_t b) {
+  if (alertOn_) return;
   customColor_ = true;
   setColor(r, g, b);
+}
+
+void RingLight::setAlert(bool on, uint8_t r, uint8_t g, uint8_t b) {
+  if (on) {
+    if (!alertOn_) {
+      alertOn_ = true;
+      alertSavedEffect_ = effect_;
+      effect_ = RingEffect::None;
+    }
+    if (!power_) {
+      power_ = true;
+      brightness_ = brightness_ ? brightness_ : 160;
+      cleared_ = false;
+      dirty_ = true;
+    }
+    setColor(r, g, b);
+  } else {
+    if (!alertOn_) return;
+    alertOn_ = false;
+    effect_ = alertSavedEffect_;
+    dirty_ = true;
+  }
 }
 
 void RingLight::setEffect(const char* name) {

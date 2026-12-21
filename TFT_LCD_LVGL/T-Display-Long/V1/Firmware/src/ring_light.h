@@ -20,6 +20,8 @@ class RingLight {
   void setUserColor(uint8_t r, uint8_t g, uint8_t b);
   bool customColor() const { return customColor_; }
   void setEffect(const char* name);
+  // Alert pulse override: pins the ring colour while an alert is active.
+  void setAlert(bool on, uint8_t r, uint8_t g, uint8_t b);
   bool consumePureBlueAsWhite();
 
   bool power() const { return power_; }
@@ -58,6 +60,8 @@ class RingLight {
   uint8_t green_ = 255;
   uint8_t blue_ = 255;
   RingEffect effect_ = RingEffect::None;
+  RingEffect alertSavedEffect_ = RingEffect::None;
+  bool alertOn_ = false;
   bool startupFinished_ = false;
   bool startupBlink_ = false;
   bool mqttSeen_ = false;

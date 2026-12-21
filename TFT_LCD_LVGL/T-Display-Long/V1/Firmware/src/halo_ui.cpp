@@ -1416,7 +1416,7 @@ void HaloUi::showAlert(const char* message) {
   // Payload is either plain text (default style) or a flat JSON object:
   // {"m":"text","size":"s|m|l","bg":"#RRGGBB","fg":"#RRGGBB","hz":"0.5|1|2"}
   char text[192] = {};
-  char sz[8] = "m", st[8] = "std", bg[16] = "#FF0000", fg[16] = "#FFFFFF", hz[8] = "1";
+  char sz[8] = "m", st[8] = "std", md[8] = "text", bg[16] = "#FF0000", fg[16] = "#FFFFFF", hz[8] = "1";
   auto grab = [](const char* body, const char* key, char* out, size_t n) {
     char pat[24];
     snprintf(pat, sizeof(pat), "\"%s\":\"", key);
@@ -1431,11 +1431,14 @@ void HaloUi::showAlert(const char* message) {
     grab(message, "m", text, sizeof(text));
     grab(message, "size", sz, sizeof(sz));
     grab(message, "style", st, sizeof(st));
+    grab(message, "mode", md, sizeof(md));
     grab(message, "bg", bg, sizeof(bg));
     grab(message, "fg", fg, sizeof(fg));
     grab(message, "hz", hz, sizeof(hz));
   }
-  if (text[0] == 0) strncpy(text, message, sizeof(text) - 1);
+  bool lightOnly = md[0] == 'l';
+  bool wantLed = lightOnly || md[0] == 'b';
+  if (text[0] == 0 && message[0] != '{') strncpy(text, message, sizeof(text) - 1);
   auto parseHex = [](const char* s, uint32_t dflt) -> uint32_t {
     if (s[0] != '#' || strlen(s) < 7) return dflt;
     char* end = nullptr;
@@ -1464,22 +1467,45 @@ void HaloUi::showAlert(const char* message) {
     lv_obj_set_style_text_color(alertTextLbl_, hex(alertFg_), 0);
     lv_label_set_text(alertTextLbl_, alertText_);
   }
-  if (detailOverlay_ != nullptr) lv_obj_add_flag(detailOverlay_, LV_OBJ_FLAG_HIDDEN);
-  if (reportOverlay_ != nullptr) lv_obj_add_flag(reportOverlay_, LV_OBJ_FLAG_HIDDEN);
-  if (alertOverlay_ != nullptr) {
-    lv_obj_set_style_bg_color(alertOverlay_, hex(alertBg_), 0);
-    lv_obj_clear_flag(alertOverlay_, LV_OBJ_FLAG_HIDDEN);
+  alertOnScreen_ = !lightOnly;
+  if (alertOnScreen_) {
+    if (detailOverlay_ != nullptr) lv_obj_add_flag(detailOverlay_, LV_OBJ_FLAG_HIDDEN);
+    if (reportOverlay_ != nullptr) lv_obj_add_flag(reportOverlay_, LV_OBJ_FLAG_HIDDEN);
+    if (alertOverlay_ != nullptr) {
+      lv_obj_set_style_bg_color(alertOverlay_, hex(alertBg_), 0);
+      lv_obj_clear_flag(alertOverlay_, LV_OBJ_FLAG_HIDDEN);
+    }
+  } else if (alertOverlay_ != nullptr) {
+    lv_obj_add_flag(alertOverlay_, LV_OBJ_FLAG_HIDDEN);
+  }
+  if (wantLed) {
+    if (!alertLedActive_) {
+      alertRingWasOn_ = ring().power();
+      alertLedActive_ = true;
+    }
+    alertLedPhase_ = 0;
+    ring().setAlert(true, 255, 0, 0);
+  } else if (alertLedActive_) {
+    ring().setAlert(false, 0, 0, 0);
+    alertLedActive_ = false;
+    ring().setPower(alertRingWasOn_);
   }
   alertLocked_ = true;
   alertFlashAt_ = millis();
-  evlog("ALERT locked: %s", alertText_);
+  evlog("ALERT locked: %s%s", alertText_, lightOnly ? " (light only)" : "");
   network().publishAlert();
 }
 
 void HaloUi::releaseAlert() {
   if (!alertLocked_) return;
   alertLocked_ = false;
+  alertOnScreen_ = false;
   if (alertOverlay_ != nullptr) lv_obj_add_flag(alertOverlay_, LV_OBJ_FLAG_HIDDEN);
+  if (alertLedActive_) {
+    ring().setAlert(false, 0, 0, 0);
+    alertLedActive_ = false;
+    ring().setPower(alertRingWasOn_);
+  }
   evlog("ALERT released");
   network().publishAlert();
 }
@@ -2118,14 +2144,24 @@ void HaloUi::loop(const UiStatus& status) {
   }
   int swipe = touchTakeSwipe();
   if (alertLocked_) {
-    // Alert owns the screen: ignore swipes, pause auto-rotate below,
-    // and pulsate the chosen colour <-> black at the chosen rate.
-    if (millis() - alertFlashAt_ >= alertFlashMs_ && alertOverlay_ != nullptr) {
+    // Shared tick: pulsates the screen colour <-> black (text/both) and
+    // steps the ring LED through red -> white -> blue (both/light-only).
+    if (millis() - alertFlashAt_ >= alertFlashMs_) {
       alertFlashAt_ = millis();
-      static bool phase = false;
-      phase = !phase;
-      lv_obj_set_style_bg_color(alertOverlay_, hex(phase ? 0x000000 : alertBg_), 0);
+      if (alertOnScreen_ && alertOverlay_ != nullptr) {
+        static bool phase = false;
+        phase = !phase;
+        lv_obj_set_style_bg_color(alertOverlay_, hex(phase ? 0x000000 : alertBg_), 0);
+      }
+      if (alertLedActive_) {
+        static const uint8_t kLed[3][3] = {{255, 0, 0}, {255, 255, 255}, {0, 96, 255}};
+        alertLedPhase_ = (uint8_t)((alertLedPhase_ + 1) % 3);
+        ring().setAlert(true, kLed[alertLedPhase_][0], kLed[alertLedPhase_][1], kLed[alertLedPhase_][2]);
+      }
     }
+  }
+  if (alertLocked_ && alertOnScreen_) {
+    // Text alert owns the screen: ignore swipes, hold the page below.
   } else {
   auto overlayVisible = [](lv_obj_t* o) {
     return o != nullptr && !lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN);
@@ -2163,7 +2199,7 @@ void HaloUi::loop(const UiStatus& status) {
   const Settings& cfg = settings();
   uint32_t quiet = touchLastActivityMs();
   uint32_t intervalMs = (uint32_t)cfg.pageIntervalS * 1000UL;
-  if (alertLocked_) {
+  if (alertLocked_ && alertOnScreen_) {
     // Hold the current page; the alert overlay covers it anyway.
   } else if (!cfg.pageRotation || cfg.pageIntervalS == 0) {
     if (!heldMain_) {
