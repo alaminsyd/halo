@@ -1030,17 +1030,41 @@ void HaloUi::buildSettings5(lv_obj_t* tile) {
     return b;
   };
 
+#if defined(HALO_HOME_BUILD)
   lv_obj_t* row1 = makeRow(tile);
   modePill(row1, "HOME WI-FI", 1, 49);
   modePill(row1, "MOBILE HOTSPOT", 2, 49);
-#if defined(HALO_HOME_BUILD)
   modePill(tile, "AUTO", 0, 100);
-#else
-  lv_obj_t* row2 = makeRow(tile);
-  modePill(row2, "HOTEL WI-FI", 3, 49);
-  modePill(row2, "AUTO", 0, 49);
-#endif
   wifiModeLbl_ = text(tile, wifiModeText(settings().wifiMode), &lv_font_montserrat_12, kMuted);
+#else
+  // Office: one full-width button per network, stacked top-to-bottom --
+  // the same full-width pill rows used on the other settings pages.
+  lv_obj_t* modeBlock = settingBlock(tile, "WIFI MODE");
+  lv_obj_set_style_pad_row(modeBlock, 6, 0);
+  wifiModeLbl_ = text(modeBlock, wifiModeText(settings().wifiMode), &lv_font_montserrat_12, kMuted);
+  auto officePill = [&](const char* labelText, uint8_t mode) -> lv_obj_t* {
+    lv_obj_t* b = lv_obj_create(modeBlock);
+    lv_obj_set_width(b, lv_pct(100));
+    lv_obj_set_height(b, 42);
+    lv_obj_set_style_radius(b, 12, 0);
+    lv_obj_set_style_border_width(b, 0, 0);
+    lv_obj_set_style_pad_all(b, 0, 0);
+    lv_obj_set_style_shadow_width(b, 0, 0);
+    lv_obj_set_style_bg_color(b, hex(0x2C3544), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(b, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_clear_flag(b, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(b, HaloUi::onWifiModeTap, LV_EVENT_CLICKED, (void*)(intptr_t)mode);
+    lv_obj_t* m = text(b, labelText, &lv_font_montserrat_16, kText);
+    lv_obj_center(m);
+    lv_obj_clear_flag(m, LV_OBJ_FLAG_CLICKABLE);
+    return b;
+  };
+  officePill("HOME WI-FI", 1);
+  officePill("MOBILE HOTSPOT", 2);
+  officePill("HOTEL WI-FI", 3);
+  officePill("AUTO", 0);
+#endif
 }
 
 void HaloUi::toggleSetting(ToggleId id) {
