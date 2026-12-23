@@ -37,6 +37,8 @@ class NetworkService {
   void tlsRelease();
   // Re-apply settings().wifiMode and reconnect (called from the WIFI page).
   void applyWifiMode();
+  bool wifiRadioOn() const { return !wifiOff_; }
+  void setWifiRadio(bool on);
   // Home Wi-Fi (slot 0) talks directly to the LAN broker; every other
   // network uses the secured remote tunnel. Home builds are always direct.
   bool directMqtt() const;
@@ -88,6 +90,7 @@ class NetworkService {
   char ip_[16] = "--";
 
   bool staReady_ = false;
+  bool wifiOff_ = false;
   bool apOn_ = false;
   bool reboot_ = false;
   bool discoverySent_ = false;

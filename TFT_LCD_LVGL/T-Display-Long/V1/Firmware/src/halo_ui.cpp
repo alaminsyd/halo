@@ -1889,7 +1889,52 @@ void HaloUi::buildWifi(lv_obj_t* tile) {
   wifiPageLbl_ = text(tile, "", &lv_font_montserrat_12, kMuted);
   lv_obj_set_width(wifiPageLbl_, lv_pct(100));
   lv_obj_set_style_text_align(wifiPageLbl_, LV_TEXT_ALIGN_CENTER, 0);
+  lv_obj_t* radioBar = lv_obj_create(tile);
+  lv_obj_set_width(radioBar, lv_pct(100));
+  lv_obj_set_height(radioBar, 52);
+  lv_obj_set_style_bg_color(radioBar, hex(kCard), 0);
+  lv_obj_set_style_bg_opa(radioBar, LV_OPA_COVER, 0);
+  lv_obj_set_style_border_width(radioBar, 0, 0);
+  lv_obj_set_style_radius(radioBar, 14, 0);
+  lv_obj_set_style_pad_all(radioBar, 8, 0);
+  lv_obj_set_style_pad_column(radioBar, 8, 0);
+  lv_obj_set_style_shadow_width(radioBar, 0, 0);
+  lv_obj_set_flex_flow(radioBar, LV_FLEX_FLOW_ROW);
+  lv_obj_set_flex_align(radioBar, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_clear_flag(radioBar, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+  text(radioBar, "WI-FI RADIO", &lv_font_montserrat_12, kMuted);
+  lv_obj_t* rb = lv_obj_create(radioBar);
+  lv_obj_set_size(rb, 78, 36);
+  lv_obj_set_style_radius(rb, 12, 0);
+  lv_obj_set_style_border_width(rb, 0, 0);
+  lv_obj_set_style_pad_all(rb, 0, 0);
+  lv_obj_set_style_shadow_width(rb, 0, 0);
+  lv_obj_set_style_bg_color(rb, hex(0x2C3544), LV_PART_MAIN);
+  lv_obj_set_style_bg_opa(rb, LV_OPA_COVER, LV_PART_MAIN);
+  lv_obj_clear_flag(rb, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_add_flag(rb, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_add_event_cb(rb, HaloUi::onWifiRadioTap, LV_EVENT_CLICKED, nullptr);
+  lv_obj_t* rl = text(rb, "ON", &lv_font_montserrat_14, kText);
+  lv_obj_center(rl);
+  lv_obj_clear_flag(rl, LV_OBJ_FLAG_CLICKABLE);
+  wifiRadioBtn_ = rb;
+  wifiRadioLbl_ = rl;
+  updateWifiRadioUI();
   refreshWifiPage();
+}
+
+void HaloUi::updateWifiRadioUI() {
+  if (wifiRadioLbl_ == nullptr || wifiRadioBtn_ == nullptr) return;
+  bool on = network().wifiRadioOn();
+  lv_label_set_text(wifiRadioLbl_, on ? "ON" : "OFF");
+  lv_obj_set_style_bg_color(wifiRadioBtn_, hex(on ? kGood : 0x2C3544), 0);
+  lv_obj_set_style_text_color(wifiRadioLbl_, hex(on ? 0x04140C : kText), 0);
+}
+
+void HaloUi::onWifiRadioTap(lv_event_t* e) {
+  if (touchDragged()) return;
+  network().setWifiRadio(!network().wifiRadioOn());
+  ui().updateWifiRadioUI();
 }
 
 void HaloUi::refreshWifiPage() {
@@ -3765,7 +3810,7 @@ void HaloUi::loop(const UiStatus& status) {
       wifiPage_ = 0;
       wifiPageAtMs_ = now;
       refreshWifiPage();
-      if (!wifiScanPending_) {
+      if (!wifiScanPending_ && network().wifiRadioOn()) {
         WiFi.scanNetworks(true, true);
         wifiScanPending_ = true;
         wifiScanAtMs_ = now;
@@ -3773,7 +3818,7 @@ void HaloUi::loop(const UiStatus& status) {
       }
     } else {
       int pages = wifiNetCount_ > 0 ? (wifiNetCount_ + kWifiRows - 1) / kWifiRows : 1;
-      if ((now - wifiScanAtMs_) >= 25000 && (now - quiet) >= 5000 && !wifiScanPending_) {
+      if ((now - wifiScanAtMs_) >= 25000 && (now - quiet) >= 5000 && !wifiScanPending_ && network().wifiRadioOn()) {
         WiFi.scanNetworks(true, true);
         wifiScanPending_ = true;
         wifiScanAtMs_ = now;
@@ -3797,7 +3842,7 @@ void HaloUi::loop(const UiStatus& status) {
   }
   // Low-frequency background scan: keeps the device status page and the HA
   // sensor fresh without needing the Wi-Fi tab open (every 5 min, idle only).
-  if (!wifiScanPending_ && status.wifi && (wifiScanAtMs_ == 0 || (now - wifiScanAtMs_) >= 300000UL) && (now - quiet) >= 5000UL) {
+  if (!wifiScanPending_ && status.wifi && network().wifiRadioOn() && (wifiScanAtMs_ == 0 || (now - wifiScanAtMs_) >= 300000UL) && (now - quiet) >= 5000UL) {
     WiFi.scanNetworks(true, true);
     wifiScanPending_ = true;
     wifiScanAtMs_ = now;

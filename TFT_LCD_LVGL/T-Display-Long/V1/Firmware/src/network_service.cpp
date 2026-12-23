@@ -2109,7 +2109,32 @@ void NetworkService::handleApi() {
   server_.send(200, "application/json", body);
 }
 
+void NetworkService::setWifiRadio(bool on) {
+  if (on == !wifiOff_) return;
+  if (!on) {
+    wifiOff_ = true;
+    if (mqtt_.connected()) mqtt_.disconnect();
+    WiFi.scanDelete();
+    WiFi.disconnect(true);
+    WiFi.mode(WIFI_OFF);
+    staReady_ = false;
+    wifiDownSince_ = 0;
+    evlog("WIFI radio off");
+  } else {
+    wifiOff_ = false;
+    WiFi.mode(WIFI_STA);
+    WiFi.setSleep(settings().bleEnabled || settings().bleProxyEnabled ? WIFI_PS_MIN_MODEM : WIFI_PS_NONE);
+    WiFi.setHostname(hostname_);
+    WiFi.setAutoReconnect(true);
+    staReady_ = false;
+    wifiRetryMs_ = millis();
+    wifiBeginSlot(0);
+    evlog("WIFI radio on");
+  }
+}
+
 void NetworkService::loop() {
+  if (wifiOff_) return;
   // Portal detection only matters on networks that may sit behind a
   // captive portal (hotel / custom). Probing every 30 s on home Wi-Fi
   // or the phone hotspot only blocks the main loop for no benefit.

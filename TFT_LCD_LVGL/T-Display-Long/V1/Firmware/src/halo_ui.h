@@ -269,6 +269,10 @@ class HaloUi {
   lv_obj_t* wifiStatus_ = nullptr;
   lv_obj_t* wifiPageLbl_ = nullptr;
   lv_obj_t* wifiEmpty_ = nullptr;
+  lv_obj_t* wifiRadioBtn_ = nullptr;
+  lv_obj_t* wifiRadioLbl_ = nullptr;
+  void updateWifiRadioUI();
+  static void onWifiRadioTap(lv_event_t* e);
   int wifiPage_ = 0;
   int wifiLastPage_ = -1;
   uint32_t wifiPageAtMs_ = 0;
