@@ -3802,6 +3802,13 @@ void HaloUi::loop(const UiStatus& status) {
     } else if (res == WIFI_SCAN_FAILED) {
       wifiScanPending_ = false;
       WiFi.scanDelete();
+    } else if (now - wifiScanAtMs_ > 15000UL) {
+      // Async scan never completed (radio busy / disconnected): cancel it so
+      // the Wi-Fi page doesn't stay stuck on "Scanning..." forever.
+      WiFi.scanDelete();
+      wifiScanPending_ = false;
+      evlog("WIFI scan timeout");
+      if (page_ == kWiFiPage) refreshWifiPage();
     }
   }
   if (page_ == kWiFiPage) {
@@ -3818,7 +3825,7 @@ void HaloUi::loop(const UiStatus& status) {
       }
     } else {
       int pages = wifiNetCount_ > 0 ? (wifiNetCount_ + kWifiRows - 1) / kWifiRows : 1;
-      if ((now - wifiScanAtMs_) >= 25000 && (now - quiet) >= 5000 && !wifiScanPending_ && network().wifiRadioOn()) {
+      if ((now - wifiScanAtMs_) >= 60000 && (now - quiet) >= 5000 && !wifiScanPending_ && network().wifiRadioOn()) {
         WiFi.scanNetworks(true, true);
         wifiScanPending_ = true;
         wifiScanAtMs_ = now;
@@ -3840,14 +3847,9 @@ void HaloUi::loop(const UiStatus& status) {
     lastWifiSaveMs_ = now;
     saveWifiHist();
   }
-  // Low-frequency background scan: keeps the device status page and the HA
-  // sensor fresh without needing the Wi-Fi tab open (every 5 min, idle only).
-  if (!wifiScanPending_ && status.wifi && network().wifiRadioOn() && (wifiScanAtMs_ == 0 || (now - wifiScanAtMs_) >= 300000UL) && (now - quiet) >= 5000UL) {
-    WiFi.scanNetworks(true, true);
-    wifiScanPending_ = true;
-    wifiScanAtMs_ = now;
-    if (page_ == kWiFiPage) refreshWifiPage();
-  }
+  // Wi-Fi scanning is on-demand only (when the Wi-Fi page is open). The old
+  // 5-minute background poll was removed: active scans hop off-channel and
+  // stall the main loop 2-6 s every cycle, and could wedge the radio.
   // Bluetooth list auto-pages through the up-to-32 devices: 10 per screen,
   // advancing every 5 s while the page is left untouched; any touch freezes it.
   if (page_ == kBlePage) {

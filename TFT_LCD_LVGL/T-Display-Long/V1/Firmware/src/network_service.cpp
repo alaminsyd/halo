@@ -450,6 +450,9 @@ void NetworkService::wifiBeginSlot(uint8_t slot) {
   wifiTryAtMs_ = millis();
   evlog("WIFI try slot=%u ssid=%s%s", (unsigned)slot, ssid, pref ? " (preferred)" : "");
   Serial.printf("Wi-Fi connecting to %s\n", ssid);
+  // Cancel any in-flight scan result list before (re)joining; a stale scan
+  // state was observed to block WiFi.begin() until the radio was cycled.
+  WiFi.scanDelete();
   WiFi.begin(ssid, pass);
 }
 
@@ -586,6 +589,8 @@ void NetworkService::onStaReady() {
   IPAddress addr = WiFi.localIP();
   snprintf(ip_, sizeof(ip_), "%u.%u.%u.%u", addr[0], addr[1], addr[2], addr[3]);
   Serial.printf("Wi-Fi %s as %s\n", ip_, hostname_);
+  // Lock only once the hotspot fallback has actually connected (AUTO mode).
+  if (settings().wifiMode == 0 && wifiSlot_ == 1) wifiLocked_ = true;
   evlog("WIFI up %s ip=%s", WiFi.SSID().c_str(), ip_);
   configTzTime(settings().tz, "pool.ntp.org", "time.nist.gov");
   if (MDNS.begin(hostname_)) {
@@ -644,6 +649,8 @@ void NetworkService::connectMqtt() {
     // TLS listener (remote access). Credentials are encrypted; identity
     // is not pinned because internal RAM cannot afford CA chain parsing
     // alongside the Wi-Fi/BLE stacks.
+    mqttTlsClient_.stop();
+    WiFi.scanDelete();  // release scan result memory before a TLS handshake
     mqttTlsClient_.setInsecure();
     mqtt_.setClient(mqttTlsClient_);
     evlog("MQTT using TUNNEL client (%s:%u)", host, (unsigned)port);
@@ -676,6 +683,7 @@ void NetworkService::connectMqtt() {
     Serial.printf("MQTT failed rc=%d\n", mqtt_.state());
     evlog("MQTT connect fail rc=%d heap=%u int=%u", (int)mqtt_.state(),
           (unsigned)ESP.getFreeHeap(), (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
+    if (useTls) mqttTlsClient_.stop();  // don't leak a partial TLS session across retries
     return;
   }
   mqtt_.subscribe(cmdFilter_);
@@ -2169,21 +2177,44 @@ void NetworkService::loop() {
       startAp();
     } else if (!joining && millis() - wifiTryAtMs_ > 20000) {
       // 20 s per attempt. In AUTO, advance along the chain (home, hotel,
-      // then hotspot); once the hotspot is reached, stay there until
-      // reboot / wifi/apply. Forced modes retry their own slot.
+      // then hotspot); wrap back to home after the last slot. Never lock on
+      // a failed join: the old code locked onto an unreachable hotspot and
+      // never retried home until the radio was toggled by hand.
       evlog("WIFI join timeout slot=%u status=%d", (unsigned)wifiSlot_, (int)st);
       Serial.printf("Wi-Fi join timeout slot=%u status=%d\n", (unsigned)wifiSlot_, (int)st);
       uint8_t next = wifiSlot_;
       if (wc.wifiMode == 0 && !wifiLocked_) {
         int nxt = nextAutoSlot(wifiSlot_);
-        if (nxt >= 0) {
-          next = (uint8_t)nxt;
-          if (next == 1) wifiLocked_ = true;
-        }
+        next = (uint8_t)(nxt >= 0 ? nxt : 0);
+        wifiLocked_ = false;
       }
       wifiBeginSlot(next);
     }
-    if (haveAny && wifiDownSince_ && millis() - wifiDownSince_ > 60000) startAp();
+    if (haveAny && wifiLocked_ && wifiDownSince_ && millis() - wifiDownSince_ > 60000UL) {
+      evlog("WIFI locked slot %u unreachable 60s, retry slot 0", (unsigned)wifiSlot_);
+      wifiLocked_ = false;
+      wifiBeginSlot(0);
+      wifiDownSince_ = millis();
+    } else if (haveAny && wifiDownSince_ && millis() - wifiDownSince_ > 60000) {
+      startAp();
+    }
+    // Hard radio recovery: a failed active scan/join can leave the ESP32
+    // station wedged in a disconnected state (observed: Lounge stayed off
+    // for 2 h). Cycle the station interface after 45 s of no association.
+    static uint32_t lastHardResetMs = 0;
+    if (haveAny && wifiDownSince_ && millis() - wifiDownSince_ > 45000UL &&
+        millis() - lastHardResetMs > 45000UL) {
+      lastHardResetMs = millis();
+      evlog("WIFI hard reset down=%lus st=%d", (unsigned long)((millis() - wifiDownSince_) / 1000UL), (int)st);
+      WiFi.scanDelete();
+      WiFi.disconnect(true);
+      WiFi.mode(WIFI_STA);
+      WiFi.setHostname(hostname_);
+      WiFi.setAutoReconnect(true);
+      wifiLocked_ = false;
+      wifiBeginSlot(0);
+      wifiDownSince_ = millis();
+    }
   }
 
   if (wifiConnected() && mqttConfigured()) {
@@ -2262,14 +2293,13 @@ void NetworkService::loop() {
       wifiNoMqttSince_ = 0;
     } else if (settings().wifiMode == 0 && !wifiLocked_) {
       int nxt = nextAutoSlot(wifiSlot_);
-      if (nxt >= 0) {
-        if (wifiNoMqttSince_ == 0) wifiNoMqttSince_ = millis();
-        else if (millis() - wifiNoMqttSince_ > 60000UL) {
-          evlog("WIFI no broker 60s on slot %u, advancing to slot %d", (unsigned)wifiSlot_, nxt);
-          wifiLocked_ = (nxt == 1);
-          wifiNoMqttSince_ = 0;
-          wifiBeginSlot((uint8_t)nxt);
-        }
+      if (nxt < 0) nxt = 0;  // wrap back to home instead of sticking on the last slot
+      if (wifiNoMqttSince_ == 0) wifiNoMqttSince_ = millis();
+      else if (millis() - wifiNoMqttSince_ > 60000UL) {
+        evlog("WIFI no broker 60s on slot %u, advancing to slot %d", (unsigned)wifiSlot_, nxt);
+        wifiLocked_ = false;
+        wifiNoMqttSince_ = 0;
+        wifiBeginSlot((uint8_t)nxt);
       }
     }
   } else {
