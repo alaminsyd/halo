@@ -39,6 +39,7 @@ volatile bool g_irqSeen = false;
 uint32_t g_irqMs = 0;
 uint32_t g_contactMs = 0;
 uint32_t g_samples = 0;
+uint32_t g_lastSampleMs = 0;
 bool g_heldLogged = false;
 TouchStats g_stats;
 constexpr int kSwipePx = 28;
@@ -305,6 +306,7 @@ void readCb(lv_indev_drv_t*, lv_indev_data_t* data) {
     g_tracking = true;
     g_contactMs = millis();
     g_samples = 0;
+    g_lastSampleMs = g_contactMs;
     g_dragged = false;
     // Measure the swipe from where the finger landed.
     g_startX = g_runX;
@@ -314,7 +316,20 @@ void readCb(lv_indev_drv_t*, lv_indev_data_t* data) {
     int jy = y - g_lastY;
     if (jx < 0) jx = -jx;
     if (jy < 0) jy = -jy;
-    if (jx > kJumpPx || jy > kJumpPx) {
+    // Allow for a stalled sample interval: while a full-screen frame is being
+    // flushed the loop can pause 100-300 ms and a moving finger legitimately
+    // covers far more than kJumpPx between two reads. Scale the tolerance with
+    // the time since the last accepted sample so a swipe is not dropped as a
+    // stray read (which used to make swipes feel dead on busy pages).
+    uint32_t nms = millis();
+    int lim = kJumpPx;
+    if (g_lastSampleMs != 0 && nms > g_lastSampleMs) {
+      uint32_t dt = nms - g_lastSampleMs;
+      int extra = (int)(dt * 2);
+      if (extra > 260) extra = 260;
+      lim += extra;
+    }
+    if (jx > lim || jy > lim) {
       holdPoint(data, true);
       return;
     }

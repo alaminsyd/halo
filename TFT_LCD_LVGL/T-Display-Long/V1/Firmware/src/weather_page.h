@@ -26,7 +26,17 @@ class WeatherPage {
     // Each icon frame rebuilds its LVGL objects, so keep animation to the
     // single hero icon at a gentle rate. Forecast-row icons stay static;
     // animating seven icons made this page laggy to touch.
-    if (pageVisible) icon_.animate(nowMs, 900);
+    if (pageVisible && !detailVisible_) {
+      icon_.animate(nowMs, 900);
+      // Animate every forecast icon as well, staggered so their phase changes
+      // do not all invalidate in the same frame. Slower period keeps the full
+      // screen flushes per second modest on this panel.
+      for (int i = 0; i < kRows; i++) {
+        if (rows_[i].box != nullptr && !lv_obj_has_flag(rows_[i].box, LV_OBJ_FLAG_HIDDEN)) {
+          rows_[i].icon.animate(nowMs + (uint32_t)i * 200, 3600);
+        }
+      }
+    }
     if (detailBuilt_ && detailVisible_) dIcon_.animate(nowMs, 900);
   }
   void onDetailHidden() { detailVisible_ = false; }

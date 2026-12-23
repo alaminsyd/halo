@@ -6,6 +6,7 @@
 #include <time.h>
 
 #include "stock_feed.h"
+#include "touch_in.h"
 
 namespace {
 constexpr uint32_t kCard = 0x141820;
@@ -15,6 +16,7 @@ constexpr uint32_t kFaint = 0x5B667A;
 constexpr uint32_t kAccent = 0x5AA9FF;
 constexpr uint32_t kUp = 0x4CD97B;
 constexpr uint32_t kDown = 0xFF5C5C;
+void (*g_openStock)(int slot) = nullptr;
 
 lv_color_t hex(uint32_t c) { return lv_color_hex(c); }
 
@@ -91,6 +93,13 @@ void StockPage::applyChart(lv_obj_t* chart, lv_chart_series_t* ser, lv_coord_t* 
   lv_chart_refresh(chart);
 }
 
+void StockPage::setOpenDetailCallback(void (*cb)(int slot)) { g_openStock = cb; }
+
+void StockPage::onCardTap(lv_event_t* e) {
+  if (touchDragged()) return;
+  if (g_openStock != nullptr) g_openStock((int)(intptr_t)lv_event_get_user_data(e));
+}
+
 void StockPage::build(lv_obj_t* tile) {
   lv_obj_set_flex_flow(tile, LV_FLEX_FLOW_COLUMN);
   lv_obj_set_flex_align(tile, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
@@ -104,6 +113,8 @@ void StockPage::build(lv_obj_t* tile) {
   // Index hero card: name + change on the left, price on the right, big
   // sparkline underneath.
   lv_obj_t* idx = card(tile, LV_PCT(100), 122, 14, 8);
+  lv_obj_add_flag(idx, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_add_event_cb(idx, StockPage::onCardTap, LV_EVENT_CLICKED, (void*)(intptr_t)0);
   lv_obj_set_flex_flow(idx, LV_FLEX_FLOW_COLUMN);
   lv_obj_set_flex_align(idx, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
   lv_obj_set_style_pad_row(idx, 2, 0);
@@ -123,6 +134,8 @@ void StockPage::build(lv_obj_t* tile) {
   for (int i = 0; i < 4; i++) {
     Card& c = cards_[i];
     lv_obj_t* box = card(tile, LV_PCT(100), 100, 14, 8);
+    lv_obj_add_flag(box, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(box, StockPage::onCardTap, LV_EVENT_CLICKED, (void*)(intptr_t)(i + 1));
     lv_obj_set_flex_flow(box, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(box, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_column(box, 4, 0);
@@ -194,9 +207,9 @@ void StockPage::refresh() {
     struct tm ltm;
     time_t t = (time_t)s.updated;
     if (localtime_r(&t, &ltm)) {
-      snprintf(foot, sizeof(foot), "Updated %02d:%02d · Yahoo Finance", ltm.tm_hour, ltm.tm_min);
+      snprintf(foot, sizeof(foot), "Updated %02d:%02d · CNBC", ltm.tm_hour, ltm.tm_min);
     } else {
-      snprintf(foot, sizeof(foot), "Updated · Yahoo Finance");
+      snprintf(foot, sizeof(foot), "Updated · CNBC");
     }
     lv_label_set_text(foot_, foot);
   }

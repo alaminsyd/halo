@@ -4,6 +4,9 @@
 #include "status_icons.h"
 
 #include <Arduino.h>
+#include <esp_flash.h>
+#include <esp_heap_caps.h>
+#include <WiFi.h>
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
@@ -19,7 +22,9 @@
 #include "ring_light.h"
 #include "sensor_hub.h"
 #include "settings.h"
+#include "stock_feed.h"
 #include "touch_in.h"
+#include "trend_history.h"
 #include "weather_service.h"
 
 namespace {
@@ -182,24 +187,62 @@ void HaloUi::updateDots() {
   }
 }
 
+void HaloUi::pageSlideExec(void* var, int32_t v) {
+  lv_obj_scroll_to_x((lv_obj_t*)var, (lv_coord_t)v, LV_ANIM_OFF);
+}
+
+void HaloUi::pageSlideDone(lv_anim_t* a) {
+  (void)a;
+  ui().finishPageSlide();
+}
+
+void HaloUi::finishPageSlide() {
+  pageAnimating_ = false;
+  if (tv_) lv_obj_set_tile_id(tv_, page_, 0, LV_ANIM_OFF);
+}
+
 void HaloUi::showPage(int page, const char* why) {
   if (page < 0) page = kPages - 1;
   if (page >= kPages) page = 0;
   // Neighbors slide. Wrapping from the last page to the first would travel
   // through the page in between, so that jump stays a snap.
+  int prev = page_;
   int distance = page - page_;
   if (distance < 0) distance = -distance;
   if (page != page_) evlog("PAGE %d->%d by %s", page_, page, why);
   page_ = page;
-  if (tv_) lv_obj_set_tile_id(tv_, page_, 0, distance == 1 ? LV_ANIM_ON : LV_ANIM_OFF);
+  if (tv_) {
+    if (distance == 1 && page != prev) {
+      // Own short slide (kPageSlideMs) instead of LVGL's fixed 200-400 ms
+      // scroll animation, which overruns the 30 ms frame budget badly.
+      lv_obj_update_layout(tv_);
+      lv_coord_t from = lv_obj_get_scroll_x(tv_);
+      lv_coord_t to = (lv_coord_t)page_ * lv_obj_get_content_width(tv_);
+      lv_anim_del(tv_, nullptr);
+      pageAnimating_ = true;
+      lv_anim_t a;
+      lv_anim_init(&a);
+      lv_anim_set_var(&a, tv_);
+      lv_anim_set_values(&a, from, to);
+      lv_anim_set_time(&a, kPageSlideMs);
+      lv_anim_set_path_cb(&a, lv_anim_path_ease_out);
+      lv_anim_set_exec_cb(&a, HaloUi::pageSlideExec);
+      lv_anim_set_ready_cb(&a, HaloUi::pageSlideDone);
+      lv_anim_start(&a);
+    } else {
+      pageAnimating_ = false;
+      lv_obj_set_tile_id(tv_, page_, 0, LV_ANIM_OFF);
+    }
+  }
   lastAutoMs_ = millis();
   updateDots();
 }
 
 void HaloUi::swapDataPages() {
-  // Auto-rotate cycles only through the headline set: News, Quote,
-  // Weather, Air. If the current page is outside the set, enter at News.
-  static const int kRotate[] = {kNewsPage, kQuotePage, kWeatherPage, kAirPage};
+  // Auto-rotate cycles the six data pages in their on-screen order:
+  // Weather, Stock, News, Quote, Air, Gases. If the current page is outside
+  // the set, enter at Weather (page 0).
+  static const int kRotate[] = {kWeatherPage, kStockPage, kNewsPage, kQuotePage, kAirPage, kGasPage};
   constexpr int kCount = sizeof(kRotate) / sizeof(kRotate[0]);
   for (int i = 0; i < kCount; i++) {
     if (page_ == kRotate[i]) {
@@ -216,6 +259,14 @@ void HaloUi::nextPage() { showPage(page_ + 1, "swipe-left"); }
 void HaloUi::prevPage() { showPage(page_ - 1, "swipe-right"); }
 
 void HaloUi::begin() {
+  if (wifiNets_ == nullptr) {
+    wifiNets_ = static_cast<WifiNet*>(heap_caps_calloc(kWifiMax, sizeof(WifiNet), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+    if (wifiNets_ == nullptr) wifiNets_ = static_cast<WifiNet*>(calloc(kWifiMax, sizeof(WifiNet)));
+  }
+  if (wifiSaved_ == nullptr) {
+    wifiSaved_ = static_cast<WifiSaved*>(heap_caps_calloc(kWifiMax, sizeof(WifiSaved), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+    if (wifiSaved_ == nullptr) wifiSaved_ = static_cast<WifiSaved*>(calloc(kWifiMax, sizeof(WifiSaved)));
+  }
   lv_obj_t* screen = lv_scr_act();
   lv_obj_set_style_bg_color(screen, hex(0x000000), 0);
   lv_obj_set_style_bg_opa(screen, LV_OPA_COVER, 0);
@@ -230,6 +281,9 @@ void HaloUi::begin() {
   lv_obj_set_scrollbar_mode(tv_, LV_SCROLLBAR_MODE_OFF);
   lv_obj_add_event_cb(tv_, [](lv_event_t* e) {
     HaloUi* self = static_cast<HaloUi*>(lv_event_get_user_data(e));
+    // During an own slide animation the tileview reports intermediate tiles;
+    // page_ already holds the destination, so ignore those value events.
+    if (self->pageAnimating_) { self->lastAutoMs_ = millis(); return; }
     lv_obj_t* active = lv_tileview_get_tile_act(self->tv_);
     for (int i = 0; i < kPages; i++) {
       if (self->tiles_[i] == active && self->page_ != i) {
@@ -249,17 +303,22 @@ void HaloUi::begin() {
   }
 
   buildStock(tiles_[kStockPage]);
+  stockPage_.setOpenDetailCallback([](int slot) { ui().openStockDetail(slot); });
   buildWeather(tiles_[kWeatherPage]);
   weatherPage_.setOpenDetailCallback([](int day) { ui().openWeatherDetail(day); });
   weatherPage_.setOpenReportCallback([](int day) { ui().openWeatherReport(day); });
   buildDetailOverlay();
   buildReportOverlay();
+  buildTrendOverlay();
+  buildStockOverlay();
+  buildInfoOverlay();
   buildNews(tiles_[kNewsPage]);
   buildQuote(tiles_[kQuotePage]);
   buildAir(tiles_[kAirPage]);
   buildGases(tiles_[kGasPage]);
   buildDevice(tiles_[kDevicePage]);
   buildBle(tiles_[kBlePage]);
+  buildWifi(tiles_[kWiFiPage]);
   buildSettings(tiles_[kSettingsPage]);
   buildSettings2(tiles_[kSettings2Page]);
   buildSettings5(tiles_[kSettings5Page]);
@@ -270,7 +329,7 @@ void HaloUi::begin() {
   lv_obj_set_tile_id(tv_, kAirPage, 0, LV_ANIM_OFF);
 
   lv_obj_t* dock = lv_obj_create(lv_layer_top());
-  lv_obj_set_size(dock, 96, 9);
+  lv_obj_set_size(dock, 108, 9);
   lv_obj_align(dock, LV_ALIGN_BOTTOM_MID, 0, 0);
   lv_obj_set_style_bg_opa(dock, LV_OPA_TRANSP, 0);
   lv_obj_set_style_border_width(dock, 0, 0);
@@ -318,14 +377,14 @@ void HaloUi::buildMenu(lv_obj_t* tile, int slot) {
   lv_obj_set_style_img_recolor_opa(bleIcon_[slot], LV_OPA_COVER, 0);
   lv_obj_set_style_img_recolor(bleIcon_[slot], hex(kMuted), 0);
   lv_obj_clear_flag(bleIcon_[slot], LV_OBJ_FLAG_CLICKABLE);
+  mqttIcon_[slot] = lv_img_create(brand);
+  lv_img_set_src(mqttIcon_[slot], &kMqttOffRedIcon);
+  lv_obj_clear_flag(mqttIcon_[slot], LV_OBJ_FLAG_CLICKABLE);
   wifiIcon_[slot] = lv_img_create(brand);
   lv_img_set_src(wifiIcon_[slot], &kWifiIcon);
   lv_obj_set_style_img_recolor_opa(wifiIcon_[slot], LV_OPA_COVER, 0);
   lv_obj_set_style_img_recolor(wifiIcon_[slot], hex(kBad), 0);
   lv_obj_clear_flag(wifiIcon_[slot], LV_OBJ_FLAG_CLICKABLE);
-  mqttIcon_[slot] = lv_img_create(brand);
-  lv_img_set_src(mqttIcon_[slot], &kMqttOffIcon);
-  lv_obj_clear_flag(mqttIcon_[slot], LV_OBJ_FLAG_CLICKABLE);
 
   timeLabel_[slot] = text(header, "--:--", &lv_font_montserrat_18, kText);
 }
@@ -363,18 +422,20 @@ void HaloUi::buildBle(lv_obj_t* tile) {
   lv_obj_set_flex_grow(col, 1);
   lv_obj_set_flex_flow(col, LV_FLEX_FLOW_COLUMN);
   lv_obj_set_flex_align(col, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-  lv_obj_set_style_pad_row(col, 3, 0);
+  lv_obj_set_style_pad_row(col, 2, 0);
   lv_obj_set_style_bg_opa(col, LV_OPA_TRANSP, 0);
   lv_obj_set_style_border_width(col, 0, 0);
   lv_obj_set_style_pad_all(col, 0, 0);
-  lv_obj_clear_flag(col, LV_OBJ_FLAG_CLICKABLE);
-  lv_obj_set_scroll_dir(col, LV_DIR_VER);
+  lv_obj_clear_flag(col, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_scrollbar_mode(col, LV_SCROLLBAR_MODE_OFF);
   bleEmpty_ = text(col, "No devices seen yet - scanning...", &lv_font_montserrat_14, kMuted);
   lv_obj_set_width(bleEmpty_, lv_pct(100));
   lv_obj_set_style_text_align(bleEmpty_, LV_TEXT_ALIGN_CENTER, 0);
   for (int i = 0; i < kBleRows; i++) {
     BleRow& r = bleRows_[i];
-    r.box = card(col, 43);
+    r.box = card(col, 42);
+    lv_obj_add_flag(r.box, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(r.box, HaloUi::onBleRowTap, LV_EVENT_CLICKED, (void*)(intptr_t)i);
     lv_obj_set_style_pad_all(r.box, 4, 0);
     lv_obj_set_flex_flow(r.box, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(r.box, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
@@ -389,9 +450,16 @@ void HaloUi::buildBle(lv_obj_t* tile) {
     lv_obj_set_flex_align(left, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER);
     lv_obj_clear_flag(left, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
     r.name = text(left, "", &lv_font_montserrat_14, kText);
+    lv_obj_set_width(r.name, lv_pct(100));
+    lv_label_set_long_mode(r.name, LV_LABEL_LONG_DOT);
     r.mac = text(left, "", &lv_font_montserrat_12, kMuted);
-    r.rssi = text(r.box, "", &lv_font_montserrat_14, kBleBlue);
+    r.rssi = text(r.box, "", &lv_font_montserrat_12, kBleBlue);
+    lv_obj_set_width(r.rssi, 50);
+    lv_obj_set_style_text_align(r.rssi, LV_TEXT_ALIGN_RIGHT, 0);
   }
+  blePageLbl_ = text(tile, "", &lv_font_montserrat_12, kMuted);
+  lv_obj_set_width(blePageLbl_, lv_pct(100));
+  lv_obj_set_style_text_align(blePageLbl_, LV_TEXT_ALIGN_CENTER, 0);
   // Bottom bar: broadcast and proxy toggles side by side so the list
   // above gets the rest of the screen for device rows.
   lv_obj_t* bar = lv_obj_create(tile);
@@ -443,6 +511,11 @@ void HaloUi::buildBle(lv_obj_t* tile) {
 }
 
 void HaloUi::refreshBle() {
+  BleHub::SeenDevice devs[kBleRows];
+  int n = ble().discoveredCount();
+  int pages = n > 0 ? (n + kBleRows - 1) / kBleRows : 1;
+  if (blePage_ >= pages) blePage_ = pages - 1;
+  if (blePage_ < 0) blePage_ = 0;
   char buf[96];
   snprintf(buf, sizeof(buf), "Scan %s  -  Adv %s  -  %d seen",
            ble().scanning() ? "ON" : "off", ble().advertising() ? "ON" : "off",
@@ -451,13 +524,19 @@ void HaloUi::refreshBle() {
     const char* cur = lv_label_get_text(bleStatus_);
     if (cur == nullptr || strcmp(cur, buf) != 0) lv_label_set_text(bleStatus_, buf);
   }
-  BleHub::SeenDevice devs[BleHub::kSeenMax];
-  int n = ble().seenDevices(devs, BleHub::kSeenMax);
-  int shown = n < kBleRows ? n : kBleRows;
+  if (blePageLbl_ != nullptr) {
+    char pg[24];
+    snprintf(pg, sizeof(pg), "Page %d of %d", blePage_ + 1, pages);
+    const char* cur = lv_label_get_text(blePageLbl_);
+    if (cur == nullptr || strcmp(cur, pg) != 0) lv_label_set_text(blePageLbl_, pg);
+  }
+  int base = blePage_ * kBleRows;
+  int got = ble().seenDevicesRange(base, kBleRows, devs);
   for (int i = 0; i < kBleRows; i++) {
     BleRow& r = bleRows_[i];
     if (r.box == nullptr) continue;
-    if (i < shown) {
+    if (i < got) {
+      int di = i;
       lv_obj_clear_flag(r.box, LV_OBJ_FLAG_HIDDEN);
       // Only touch labels whose text actually changed: every set_text
       // reallocates and invalidates, and this runs on each reading update.
@@ -465,11 +544,13 @@ void HaloUi::refreshBle() {
         const char* cur = lv_label_get_text(l);
         if (cur == nullptr || strcmp(cur, v) != 0) lv_label_set_text(l, v);
       };
-      setIfChanged(r.name, devs[i].name[0] ? devs[i].name : "(unnamed)");
-      setIfChanged(r.mac, devs[i].mac);
-      snprintf(buf, sizeof(buf), "%d dBm", devs[i].rssi);
+      strlcpy(bleRowMac_[i], devs[di].mac, sizeof(bleRowMac_[i]));
+      setIfChanged(r.name, devs[di].name[0] ? devs[di].name : "(unnamed)");
+      setIfChanged(r.mac, devs[di].mac);
+      snprintf(buf, sizeof(buf), "%d dBm", devs[di].rssi);
       setIfChanged(r.rssi, buf);
     } else {
+      bleRowMac_[i][0] = 0;
       lv_obj_add_flag(r.box, LV_OBJ_FLAG_HIDDEN);
     }
   }
@@ -527,6 +608,938 @@ void HaloUi::openWeatherDetail(int day) {
   if (detailOverlay_ != nullptr) {
     lv_obj_clear_flag(detailOverlay_, LV_OBJ_FLAG_HIDDEN);
     lv_obj_move_foreground(detailOverlay_);
+  }
+}
+
+struct TrendRefInfo {
+  const char* about;
+  const char* range;
+  float goodLo, goodHi, fairLo, fairHi;
+};
+
+static const TrendRefInfo& trendRefInfo(int m) {
+  static const TrendRefInfo t[TrendHistory::COUNT] = {
+      {"Overall air quality index (0-500), driven mainly by PM2.5; lower is cleaner.",
+       "Good 0-50   |   Moderate 51-100   |   Unhealthy 101+", 0, 50, 0, 100},
+      {"CO2 from the SCD40 - a proxy for stuffiness and how well the room is ventilated.",
+       "Good 400-800 ppm   |   Fair 800-1200   |   Stuffy above 1200", 0, 800, 0, 1500},
+      {"Nitrogen dioxide from the MiCS-4514 - traffic and combustion exhaust marker.",
+       "Good below 0.03 ppm   |   Watch 0.03-0.06   |   High above 0.06", 0, 0.03f, 0, 0.08f},
+      {"Carbon monoxide from the MiCS-4514 - incomplete combustion; should stay very low.",
+       "Good below 15 ppm   |   Watch 15-30   |   High above 30", 0, 15, 0, 30},
+      {"Hydrogen from the MiCS-4514 - baseline trace gas; a rise usually follows other gases.",
+       "Good below 0.4 ppm   |   Watch 0.4-1.0   |   High above 1.0", 0, 0.4f, 0, 1.0f},
+      {"Methane from the MiCS-4514 - typically near zero indoors, spikes near organics.",
+       "Good below 2 ppm   |   Watch 2-10   |   High above 10", 0, 2, 0, 10},
+      {"Ethanol from the MiCS-4514 - alcohols and solvents, cleaning products, hand gel.",
+       "Good below 0.5 ppm   |   Watch 0.5-1.5   |   High above 1.5", 0, 0.5f, 0, 1.5f},
+      {"Ammonia from the MiCS-4514 - cleaning products and pet/kitchen sources.",
+       "Good below 0.5 ppm   |   Watch 0.5-1.0   |   High above 1.0", 0, 0.5f, 0, 1.0f},
+      {"Fine particles under 1 micron from the SEN55 - smaller than PM2.5, smoke and haze.",
+       "Good below 10 ug/m3   |   Fair 10-25   |   Poor above 25", 0, 10, 0, 25},
+      {"PM2.5 from the SEN55 - the main health-relevant particle size (smoke, cooking, haze).",
+       "Good below 12 ug/m3   |   Fair 12-35   |   Poor above 35", 0, 12, 0, 35},
+      {"Particles under 4 microns from the SEN55 - between PM2.5 and PM10.",
+       "Good below 20 ug/m3   |   Fair 20-50   |   Poor above 50", 0, 20, 0, 50},
+      {"Inhalable particles under 10 microns from the SEN55 - dust, pollen, smoke.",
+       "Good below 54 ug/m3   |   Fair 54-154   |   Poor above 154", 0, 54, 0, 154},
+      {"Air temperature from the SEN55 (board-compensated); comfort is roughly 18-24 C.",
+       "Comfort 18-24 C   |   Fair 15-28 C   |   Outside: too cold or too warm", 18, 24, 15, 28},
+      {"Volatile organic compounds index from the SEN55 - 100 is the typical clean baseline.",
+       "Good below 100 idx   |   Fair 100-250   |   High above 250", 0, 100, 0, 250},
+      {"Relative humidity from the SEN55; 30-50 % feels comfortable, damp above 60 %.",
+       "Comfort 30-50 %   |   Fair 20-60 %   |   Outside: too dry or humid", 30, 50, 20, 60},
+      {"Barometric pressure from the BME280; weather systems move it by ~20 hPa.",
+       "Normal 990-1030 hPa   |   Fair 970-1045 hPa   |   Outside: unusual", 990, 1030, 970, 1045},
+      {"NOx index from the SEN55 - traffic and combustion gases; 1 is near the clean baseline.",
+       "Good below 150 idx   |   Watch 150-250   |   High above 250", 0, 150, 0, 250},
+  };
+  return (m >= 0 && m < TrendHistory::COUNT) ? t[m] : t[0];
+}
+
+static void trendAgo(uint32_t now, uint32_t t, char* out, size_t n) {
+  if (t == 0 || t > now) {
+    strlcpy(out, "-", n);
+    return;
+  }
+  uint32_t d = now - t;
+  if (d < 3600) snprintf(out, n, "%lum ago", (unsigned long)(d / 60));
+  else snprintf(out, n, "%.1fh ago", (double)d / 3600.0);
+}
+
+static void stockFmtPrice(char* buf, size_t n, float p) {
+  if (p >= 10000.0f) snprintf(buf, n, "%.0f", p);
+  else snprintf(buf, n, "%.2f", p);
+}
+
+static void stockFmtVol(char* buf, size_t n, uint32_t v) {
+  if (v >= 1000000000u) snprintf(buf, n, "%.2fB", v / 1e9);
+  else if (v >= 1000000u) snprintf(buf, n, "%.2fM", v / 1e6);
+  else if (v >= 1000u) snprintf(buf, n, "%.1fK", v / 1e3);
+  else snprintf(buf, n, "%u", (unsigned)v);
+}
+
+void HaloUi::buildStockOverlay() {
+  stockOverlay_ = lv_obj_create(lv_layer_top());
+  lv_obj_set_size(stockOverlay_, HALO_LCD_W, HALO_LCD_H);
+  lv_obj_align(stockOverlay_, LV_ALIGN_TOP_LEFT, 0, 0);
+  lv_obj_set_style_bg_color(stockOverlay_, hex(0x000000), 0);
+  lv_obj_set_style_bg_opa(stockOverlay_, LV_OPA_COVER, 0);
+  lv_obj_set_style_border_width(stockOverlay_, 0, 0);
+  lv_obj_set_style_pad_left(stockOverlay_, 10, 0);
+  lv_obj_set_style_pad_right(stockOverlay_, 10, 0);
+  lv_obj_set_style_pad_top(stockOverlay_, 8, 0);
+  lv_obj_set_style_pad_bottom(stockOverlay_, 12, 0);
+  lv_obj_set_style_pad_row(stockOverlay_, 6, 0);
+  lv_obj_set_flex_flow(stockOverlay_, LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_scrollbar_mode(stockOverlay_, LV_SCROLLBAR_MODE_OFF);
+  lv_obj_clear_flag(stockOverlay_, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_add_flag(stockOverlay_, LV_OBJ_FLAG_HIDDEN);
+
+  stockTitle_ = text(stockOverlay_, "---", &lv_font_montserrat_18, kText);
+  lv_obj_set_width(stockTitle_, lv_pct(100));
+  stockSub_ = text(stockOverlay_, "", &lv_font_montserrat_12, kMuted);
+  lv_obj_set_width(stockSub_, lv_pct(100));
+  lv_label_set_long_mode(stockSub_, LV_LABEL_LONG_DOT);
+
+  lv_obj_t* priceRow = lv_obj_create(stockOverlay_);
+  lv_obj_set_width(priceRow, lv_pct(100));
+  lv_obj_set_height(priceRow, 40);
+  lv_obj_set_style_bg_opa(priceRow, LV_OPA_TRANSP, 0);
+  lv_obj_set_style_border_width(priceRow, 0, 0);
+  lv_obj_set_style_pad_all(priceRow, 0, 0);
+  lv_obj_set_flex_flow(priceRow, LV_FLEX_FLOW_ROW);
+  lv_obj_set_flex_align(priceRow, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END);
+  lv_obj_clear_flag(priceRow, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+  stockPrice_ = text(priceRow, "--", &lv_font_montserrat_28, kText);
+  stockChg_ = text(priceRow, "--", &lv_font_montserrat_14, kMuted);
+
+  stockChart_ = lv_chart_create(stockOverlay_);
+  lv_obj_set_width(stockChart_, lv_pct(100));
+  lv_obj_set_height(stockChart_, 140);
+  lv_obj_set_style_bg_color(stockChart_, hex(kCard), 0);
+  lv_obj_set_style_bg_opa(stockChart_, LV_OPA_COVER, 0);
+  lv_obj_set_style_border_width(stockChart_, 0, 0);
+  lv_obj_set_style_radius(stockChart_, 12, 0);
+  lv_obj_set_style_pad_all(stockChart_, 8, 0);
+  lv_obj_clear_flag(stockChart_, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+  lv_chart_set_type(stockChart_, LV_CHART_TYPE_LINE);
+  lv_chart_set_point_count(stockChart_, 16);
+  lv_chart_set_div_line_count(stockChart_, 4, 0);
+  lv_obj_set_style_line_width(stockChart_, 3, LV_PART_ITEMS);
+  lv_obj_set_style_size(stockChart_, 0, LV_PART_INDICATOR);
+  lv_obj_set_style_line_color(stockChart_, hex(0x1E2531), LV_PART_MAIN);
+  stockChartSer_ = lv_chart_add_series(stockChart_, lv_color_hex(0x5AA9FF), LV_CHART_AXIS_PRIMARY_Y);
+
+  lv_obj_t* stats = lv_obj_create(stockOverlay_);
+  lv_obj_set_width(stats, lv_pct(100));
+  lv_obj_set_height(stats, LV_SIZE_CONTENT);
+  lv_obj_set_style_bg_color(stats, hex(kCard), 0);
+  lv_obj_set_style_bg_opa(stats, LV_OPA_COVER, 0);
+  lv_obj_set_style_border_width(stats, 0, 0);
+  lv_obj_set_style_radius(stats, 12, 0);
+  lv_obj_set_style_pad_all(stats, 6, 0);
+  lv_obj_set_style_pad_row(stats, 4, 0);
+  lv_obj_set_style_shadow_width(stats, 0, 0);
+  lv_obj_set_flex_flow(stats, LV_FLEX_FLOW_COLUMN);
+  lv_obj_clear_flag(stats, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+  for (int r = 0; r < 6; r++) {
+    lv_obj_t* row = lv_obj_create(stats);
+    lv_obj_set_width(row, lv_pct(100));
+    lv_obj_set_height(row, 34);
+    lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(row, 0, 0);
+    lv_obj_set_style_pad_all(row, 0, 0);
+    lv_obj_set_style_pad_column(row, 8, 0);
+    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+    lv_obj_clear_flag(row, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+    for (int c2 = 0; c2 < 2; c2++) {
+      lv_obj_t* cell = lv_obj_create(row);
+      lv_obj_set_height(cell, 34);
+      lv_obj_set_width(cell, 0);
+      lv_obj_set_flex_grow(cell, 1);
+      lv_obj_set_style_bg_opa(cell, LV_OPA_TRANSP, 0);
+      lv_obj_set_style_border_width(cell, 0, 0);
+      lv_obj_set_style_pad_all(cell, 0, 0);
+      lv_obj_set_style_pad_row(cell, 0, 0);
+      lv_obj_set_flex_flow(cell, LV_FLEX_FLOW_COLUMN);
+      lv_obj_set_flex_align(cell, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+      lv_obj_clear_flag(cell, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+      int idx = r * 2 + c2;
+      lv_obj_t* lab = text(cell, "", &lv_font_montserrat_12, kMuted);
+      stockStatLbl_[idx] = lab;
+      stockStatVal_[idx] = text(cell, "--", &lv_font_montserrat_14, kText);
+    }
+  }
+
+  lv_obj_t* barWrap = lv_obj_create(stockOverlay_);
+  lv_obj_set_width(barWrap, lv_pct(100));
+  lv_obj_set_height(barWrap, 16);
+  lv_obj_set_style_bg_opa(barWrap, LV_OPA_TRANSP, 0);
+  lv_obj_set_style_border_width(barWrap, 0, 0);
+  lv_obj_set_style_pad_all(barWrap, 0, 0);
+  lv_obj_clear_flag(barWrap, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_t* track = lv_obj_create(barWrap);
+  lv_obj_set_size(track, 150, 12);
+  lv_obj_align(track, LV_ALIGN_CENTER, 0, 0);
+  lv_obj_set_style_bg_color(track, hex(0x262D3A), 0);
+  lv_obj_set_style_bg_opa(track, LV_OPA_COVER, 0);
+  lv_obj_set_style_radius(track, 6, 0);
+  lv_obj_set_style_border_width(track, 0, 0);
+  lv_obj_set_style_pad_all(track, 0, 0);
+  lv_obj_clear_flag(track, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+  stockBarFill_ = lv_obj_create(track);
+  lv_obj_set_height(stockBarFill_, 12);
+  lv_obj_set_style_radius(stockBarFill_, 6, 0);
+  lv_obj_set_style_border_width(stockBarFill_, 0, 0);
+  lv_obj_set_style_pad_all(stockBarFill_, 0, 0);
+  lv_obj_set_style_bg_color(stockBarFill_, hex(0x5AA9FF), 0);
+  lv_obj_set_style_bg_opa(stockBarFill_, LV_OPA_COVER, 0);
+  lv_obj_clear_flag(stockBarFill_, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+  stockMarker_ = lv_obj_create(track);
+  lv_obj_set_size(stockMarker_, 4, 16);
+  lv_obj_set_style_radius(stockMarker_, 2, 0);
+  lv_obj_set_style_border_width(stockMarker_, 0, 0);
+  lv_obj_set_style_pad_all(stockMarker_, 0, 0);
+  lv_obj_set_style_bg_color(stockMarker_, hex(0xFFFFFF), 0);
+  lv_obj_set_style_bg_opa(stockMarker_, LV_OPA_COVER, 0);
+  lv_obj_clear_flag(stockMarker_, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_y(stockMarker_, -2);
+
+  stockRangeTxt_ = text(stockOverlay_, "", &lv_font_montserrat_12, kMuted);
+  lv_obj_set_width(stockRangeTxt_, lv_pct(100));
+  lv_obj_set_style_text_align(stockRangeTxt_, LV_TEXT_ALIGN_CENTER, 0);
+
+  stockFoot_ = text(stockOverlay_, "", &lv_font_montserrat_12, 0x5B667A);
+  lv_obj_set_width(stockFoot_, lv_pct(100));
+  lv_obj_set_style_text_align(stockFoot_, LV_TEXT_ALIGN_CENTER, 0);
+  lv_obj_t* hint = text(stockOverlay_, "Tap or swipe to close", &lv_font_montserrat_12, kMuted);
+  lv_obj_set_width(hint, lv_pct(100));
+  lv_obj_set_style_text_align(hint, LV_TEXT_ALIGN_CENTER, 0);
+
+  lv_obj_add_event_cb(stockOverlay_, [](lv_event_t* e) {
+    int dir = lv_indev_get_gesture_dir(lv_event_get_indev(e));
+    if (dir == LV_DIR_LEFT || dir == LV_DIR_RIGHT) ui().hideStockDetail();
+  }, LV_EVENT_GESTURE, nullptr);
+  lv_obj_add_event_cb(stockOverlay_, [](lv_event_t*) { ui().hideStockDetail(); }, LV_EVENT_CLICKED, nullptr);
+}
+
+void HaloUi::openStockDetail(int slot) {
+  if (stockOverlay_ == nullptr || stockChart_ == nullptr) return;
+  const StockSnapshot& s = stockSnapshot();
+  if (!s.valid) return;
+  char buf[64];
+  float price = 0, chg = 0, open = 0, high = 0, low = 0, pc = 0, yh = 0, yl = 0;
+  float pe = 0, eps = 0, dy = 0, beta = 0;
+  uint32_t vol = 0, avgVol = 0;
+  const char* mc = "";
+  const int8_t* spark = nullptr;
+  uint8_t pts = 0;
+  if (slot == 0) {
+    lv_label_set_text(stockTitle_, s.idxName[0] ? s.idxName : "INDEX");
+    lv_label_set_text(stockSub_, "Market index  -  S&P/ASX 200");
+    price = s.idxPrice; chg = s.idxChg; open = s.idxOpen; high = s.idxHigh; low = s.idxLow;
+    pc = s.idxPrevClose; yh = s.idxYrHigh; yl = s.idxYrLow; vol = s.idxVolume;
+    spark = s.idxSpark; pts = s.idxPts;
+  } else {
+    int i = slot - 1;
+    if (i < 0 || i >= (int)s.count) return;
+    const StockQuote& q = s.items[i];
+    lv_label_set_text(stockTitle_, q.sym);
+    lv_label_set_text(stockSub_, q.name);
+    price = q.price; chg = q.chg; open = q.open; high = q.high; low = q.low; pc = q.prevClose;
+    yh = q.yrHigh; yl = q.yrLow; vol = q.volume; avgVol = q.avgVol; pe = q.pe; eps = q.eps;
+    dy = q.divYield; beta = q.beta; mc = q.mktCap;
+    spark = q.spark; pts = q.pts;
+  }
+  stockFmtPrice(buf, sizeof(buf), price);
+  lv_label_set_text(stockPrice_, buf);
+  snprintf(buf, sizeof(buf), "%+.2f%% today", chg);
+  lv_label_set_text(stockChg_, buf);
+  uint32_t col = chg >= 0 ? 0x4CD97B : 0xFF5C5C;
+  lv_obj_set_style_text_color(stockChg_, hex(col), 0);
+  lv_chart_set_series_color(stockChart_, stockChartSer_, hex(col));
+  int16_t mn = 127, mx = -127;
+  for (int i = 0; i < 16; i++) {
+    int v = 0;
+    if (pts > 0) {
+      v = spark[(i * pts) / 16];
+      if (v < mn) mn = v;
+      if (v > mx) mx = v;
+    }
+    lv_chart_set_value_by_id(stockChart_, stockChartSer_, (uint16_t)i,
+                             pts > 0 ? (lv_coord_t)v : (lv_coord_t)LV_CHART_POINT_NONE);
+  }
+  if (pts == 0) { mn = -5; mx = 5; }
+  if (mx - mn < 4) { mn -= 2; mx += 2; }
+  lv_chart_set_range(stockChart_, LV_CHART_AXIS_PRIMARY_Y, (lv_coord_t)(mn - 4), (lv_coord_t)(mx + 4));
+  lv_chart_refresh(stockChart_);
+
+  const char* names[12] = {"OPEN", "PREV", "DAY HIGH", "DAY LOW", "VOLUME", "AVG VOL",
+                           "P/E", "EPS", "DIV YIELD", "MKT CAP", "BETA", "52W POS"};
+  char vb[12][18];
+  stockFmtPrice(vb[0], sizeof(vb[0]), open);
+  stockFmtPrice(vb[1], sizeof(vb[1]), pc);
+  stockFmtPrice(vb[2], sizeof(vb[2]), high);
+  stockFmtPrice(vb[3], sizeof(vb[3]), low);
+  if (vol > 0) stockFmtVol(vb[4], sizeof(vb[4]), vol); else strlcpy(vb[4], "n/a", sizeof(vb[4]));
+  if (avgVol > 0) stockFmtVol(vb[5], sizeof(vb[5]), avgVol); else strlcpy(vb[5], "n/a", sizeof(vb[5]));
+  if (pe > 0) snprintf(vb[6], sizeof(vb[6]), "%.2f", pe); else strlcpy(vb[6], "n/a", sizeof(vb[6]));
+  if (eps != 0) snprintf(vb[7], sizeof(vb[7]), "%.2f", eps); else strlcpy(vb[7], "n/a", sizeof(vb[7]));
+  if (dy > 0) snprintf(vb[8], sizeof(vb[8]), "%.2f%%", dy); else strlcpy(vb[8], "n/a", sizeof(vb[8]));
+  strlcpy(vb[9], mc[0] ? mc : "n/a", sizeof(vb[9]));
+  if (beta != 0) snprintf(vb[10], sizeof(vb[10]), "%.2f", beta); else strlcpy(vb[10], "n/a", sizeof(vb[10]));
+  if (yh > yl && yl > 0 && price > 0) {
+    float frac = (price - yl) / (yh - yl);
+    if (frac < 0) frac = 0;
+    if (frac > 1) frac = 1;
+    snprintf(vb[11], sizeof(vb[11]), "%d%% of range", (int)(frac * 100.0f + 0.5f));
+  } else {
+    strlcpy(vb[11], "n/a", sizeof(vb[11]));
+  }
+  for (int i = 0; i < 12; i++) {
+    lv_label_set_text(stockStatLbl_[i], names[i]);
+    lv_label_set_text(stockStatVal_[i], vb[i]);
+  }
+
+  float pos = (yh > yl && price > 0) ? (price - yl) / (yh - yl) : 0.0f;
+  if (pos < 0) pos = 0;
+  if (pos > 1) pos = 1;
+  lv_obj_set_width(stockBarFill_, (lv_coord_t)(pos * 150 + 0.5f));
+  lv_obj_set_pos(stockBarFill_, 0, 0);
+  lv_obj_set_pos(stockMarker_, (lv_coord_t)(pos * (150 - 4) + 0.5f), -2);
+  if (yh > yl && yl > 0) {
+    char lo[16], hi[16];
+    stockFmtPrice(lo, sizeof(lo), yl);
+    stockFmtPrice(hi, sizeof(hi), yh);
+    snprintf(buf, sizeof(buf), "52-WEEK LOW %s   HIGH %s", lo, hi);
+    lv_label_set_text(stockRangeTxt_, buf);
+  } else {
+    lv_label_set_text(stockRangeTxt_, "52-week range not available");
+  }
+  struct tm ltm;
+  time_t t = (time_t)s.updated;
+  if (localtime_r(&t, &ltm)) snprintf(buf, sizeof(buf), "Updated %02d:%02d  -  CNBC (feed every 10 min)", ltm.tm_hour, ltm.tm_min);
+  else strlcpy(buf, "CNBC (feed every 10 min)", sizeof(buf));
+  lv_label_set_text(stockFoot_, buf);
+  evlog("STOCK detail slot=%d", slot);
+  lv_obj_clear_flag(stockOverlay_, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_move_foreground(stockOverlay_);
+}
+
+void HaloUi::hideStockDetail() {
+  if (stockOverlay_ != nullptr && !lv_obj_has_flag(stockOverlay_, LV_OBJ_FLAG_HIDDEN)) {
+    evlog("STOCK detail closed");
+    lv_obj_add_flag(stockOverlay_, LV_OBJ_FLAG_HIDDEN);
+  }
+}
+
+namespace {
+const char* signalWord(int rssi, uint32_t& col) {
+  if (rssi >= -55) { col = 0x3DDC97; return "Excellent"; }
+  if (rssi >= -67) { col = 0x9BDC6B; return "Good"; }
+  if (rssi >= -78) { col = 0xF0A04B; return "Fair"; }
+  col = 0xF07167;
+  return "Weak";
+}
+
+const char* wifiSecLong(uint8_t enc) {
+  switch (enc) {
+    case 0: return "Open (no encryption)";
+    case 1: return "WEP (legacy)";
+    case 2: return "WPA-PSK";
+    case 3: return "WPA2-PSK";
+    case 4: return "WPA/WPA2-PSK";
+    case 5: return "WPA2-Enterprise";
+    case 6: return "WPA3-SAE";
+    case 7: return "WPA2/WPA3-SAE";
+    default: return "Encrypted (other)";
+  }
+}
+}  // namespace
+
+void HaloUi::buildInfoOverlay() {
+  infoOverlay_ = lv_obj_create(lv_layer_top());
+  lv_obj_set_size(infoOverlay_, HALO_LCD_W, HALO_LCD_H);
+  lv_obj_align(infoOverlay_, LV_ALIGN_TOP_LEFT, 0, 0);
+  lv_obj_set_style_bg_color(infoOverlay_, hex(0x000000), 0);
+  lv_obj_set_style_bg_opa(infoOverlay_, LV_OPA_COVER, 0);
+  lv_obj_set_style_border_width(infoOverlay_, 0, 0);
+  lv_obj_set_style_pad_left(infoOverlay_, 10, 0);
+  lv_obj_set_style_pad_right(infoOverlay_, 10, 0);
+  lv_obj_set_style_pad_top(infoOverlay_, 10, 0);
+  lv_obj_set_style_pad_bottom(infoOverlay_, 12, 0);
+  lv_obj_set_style_pad_row(infoOverlay_, 8, 0);
+  lv_obj_set_flex_flow(infoOverlay_, LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_scrollbar_mode(infoOverlay_, LV_SCROLLBAR_MODE_OFF);
+  lv_obj_clear_flag(infoOverlay_, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_add_flag(infoOverlay_, LV_OBJ_FLAG_HIDDEN);
+
+  infoTitle_ = text(infoOverlay_, "", &lv_font_montserrat_18, kText);
+  lv_obj_set_width(infoTitle_, lv_pct(100));
+  lv_label_set_long_mode(infoTitle_, LV_LABEL_LONG_WRAP);
+  infoSub_ = text(infoOverlay_, "", &lv_font_montserrat_12, kMuted);
+  lv_obj_set_width(infoSub_, lv_pct(100));
+  lv_label_set_long_mode(infoSub_, LV_LABEL_LONG_WRAP);
+
+  lv_obj_t* sig = lv_obj_create(infoOverlay_);
+  lv_obj_set_width(sig, lv_pct(100));
+  lv_obj_set_height(sig, 38);
+  lv_obj_set_style_bg_opa(sig, LV_OPA_TRANSP, 0);
+  lv_obj_set_style_border_width(sig, 0, 0);
+  lv_obj_set_style_pad_all(sig, 0, 0);
+  lv_obj_set_flex_flow(sig, LV_FLEX_FLOW_ROW);
+  lv_obj_set_flex_align(sig, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_clear_flag(sig, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_t* leftSig = lv_obj_create(sig);
+  lv_obj_set_size(leftSig, LV_SIZE_CONTENT, 38);
+  lv_obj_set_style_bg_opa(leftSig, LV_OPA_TRANSP, 0);
+  lv_obj_set_style_border_width(leftSig, 0, 0);
+  lv_obj_set_style_pad_all(leftSig, 0, 0);
+  lv_obj_set_flex_flow(leftSig, LV_FLEX_FLOW_ROW);
+  lv_obj_set_flex_align(leftSig, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END);
+  lv_obj_set_style_pad_column(leftSig, 4, 0);
+  lv_obj_clear_flag(leftSig, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+  infoRssi_ = text(leftSig, "--", &lv_font_montserrat_28, kText);
+  infoUnit_ = text(leftSig, "dBm", &lv_font_montserrat_12, kMuted);
+  lv_obj_set_style_translate_y(infoUnit_, -6, 0);
+  infoQual_ = text(sig, "", &lv_font_montserrat_14, kMuted);
+
+  lv_obj_t* card = lv_obj_create(infoOverlay_);
+  lv_obj_set_width(card, lv_pct(100));
+  lv_obj_set_height(card, LV_SIZE_CONTENT);
+  lv_obj_set_style_bg_color(card, hex(kCard), 0);
+  lv_obj_set_style_bg_opa(card, LV_OPA_COVER, 0);
+  lv_obj_set_style_border_width(card, 0, 0);
+  lv_obj_set_style_radius(card, 12, 0);
+  lv_obj_set_style_pad_all(card, 10, 0);
+  lv_obj_set_style_pad_row(card, 6, 0);
+  lv_obj_set_style_shadow_width(card, 0, 0);
+  lv_obj_set_flex_flow(card, LV_FLEX_FLOW_COLUMN);
+  lv_obj_clear_flag(card, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+  infoBody_ = text(card, "", &lv_font_montserrat_12, kText);
+  lv_obj_set_width(infoBody_, lv_pct(100));
+  lv_label_set_long_mode(infoBody_, LV_LABEL_LONG_WRAP);
+  infoRaw_ = text(card, "", &lv_font_montserrat_12, kMuted);
+  lv_obj_set_width(infoRaw_, lv_pct(100));
+  lv_label_set_long_mode(infoRaw_, LV_LABEL_LONG_WRAP);
+
+  infoChartLbl_ = text(infoOverlay_, "", &lv_font_montserrat_12, kMuted);
+  lv_obj_set_width(infoChartLbl_, lv_pct(100));
+  infoChart_ = lv_chart_create(infoOverlay_);
+  lv_obj_set_width(infoChart_, lv_pct(100));
+  lv_obj_set_height(infoChart_, 110);
+  lv_obj_set_style_bg_color(infoChart_, hex(kCard), 0);
+  lv_obj_set_style_bg_opa(infoChart_, LV_OPA_COVER, 0);
+  lv_obj_set_style_border_width(infoChart_, 0, 0);
+  lv_obj_set_style_radius(infoChart_, 12, 0);
+  lv_obj_set_style_pad_all(infoChart_, 6, 0);
+  lv_obj_clear_flag(infoChart_, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+  lv_chart_set_type(infoChart_, LV_CHART_TYPE_LINE);
+  lv_chart_set_point_count(infoChart_, 24);
+  lv_chart_set_div_line_count(infoChart_, 3, 0);
+  lv_obj_set_style_line_width(infoChart_, 3, LV_PART_ITEMS);
+  lv_obj_set_style_size(infoChart_, 0, LV_PART_INDICATOR);
+  lv_obj_set_style_line_color(infoChart_, hex(0x1E2531), LV_PART_MAIN);
+  infoChartSer_ = lv_chart_add_series(infoChart_, lv_color_hex(kBleBlue), LV_CHART_AXIS_PRIMARY_Y);
+  lv_obj_add_flag(infoChart_, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_add_flag(infoChartLbl_, LV_OBJ_FLAG_HIDDEN);
+
+  lv_obj_t* hint = text(infoOverlay_, "Tap or swipe to close", &lv_font_montserrat_12, kMuted);
+  lv_obj_set_width(hint, lv_pct(100));
+  lv_obj_set_style_text_align(hint, LV_TEXT_ALIGN_CENTER, 0);
+
+  lv_obj_add_event_cb(infoOverlay_, [](lv_event_t* e) {
+    int dir = lv_indev_get_gesture_dir(lv_event_get_indev(e));
+    if (dir == LV_DIR_LEFT || dir == LV_DIR_RIGHT) ui().hideInfo();
+  }, LV_EVENT_GESTURE, nullptr);
+  lv_obj_add_event_cb(infoOverlay_, [](lv_event_t*) { ui().hideInfo(); }, LV_EVENT_CLICKED, nullptr);
+}
+
+void HaloUi::hideInfo() {
+  if (infoOverlay_ != nullptr && !lv_obj_has_flag(infoOverlay_, LV_OBJ_FLAG_HIDDEN)) {
+    evlog("INFO closed");
+    lv_obj_add_flag(infoOverlay_, LV_OBJ_FLAG_HIDDEN);
+  }
+}
+
+void HaloUi::onBleRowTap(lv_event_t* e) {
+  if (touchDragged()) return;
+  ui().openBleDetail((int)(intptr_t)lv_event_get_user_data(e));
+}
+
+void HaloUi::onWifiRowTap(lv_event_t* e) {
+  if (touchDragged()) return;
+  ui().openWifiDetail((int)(intptr_t)lv_event_get_user_data(e));
+}
+
+void HaloUi::publishWifiScan() {
+  // Publish a compact retained scan summary to HA: count + strongest networks
+  // that fit the MQTT publish budget (JSON attributes on the HA sensor).
+  char body[1900];
+  int n = 0;
+  int kept = 0;
+  int b = snprintf(body, sizeof(body), "{\"n\":%d,\"u\":%lu,\"devs\":[", wifiNetCount_, (unsigned long)time(nullptr));
+  for (int i = 0; i < wifiNetCount_; i++) {
+    const WifiNet& w = wifiNets_[i];
+    char ssidEsc[40];
+    const char* src = w.hidden ? "" : w.ssid;
+    int se = 0;
+    for (size_t k = 0; src[k] && se < (int)sizeof(ssidEsc) - 3; k++) {
+      if (src[k] == '"' || src[k] == '\\') ssidEsc[se++] = '\\';
+      ssidEsc[se++] = src[k];
+    }
+    ssidEsc[se] = 0;
+    int add = snprintf(body + b, sizeof(body) - b, "%s{\"s\":\"%s\",\"b\":\"%s\",\"r\":%d,\"c\":%u,\"e\":%u}",
+                       kept ? "," : "", ssidEsc, w.bssid, (int)w.rssi, (unsigned)w.ch, (unsigned)w.enc);
+    if (add < 0 || b + add > 1650) {
+      b -= 0;
+      break;
+    }
+    b += add;
+    kept++;
+  }
+  b += snprintf(body + b, sizeof(body) - b, "],\"more\":%s}", kept < wifiNetCount_ ? "true" : "false");
+  if (b > 0 && b < (int)sizeof(body)) {
+    char topic[64];
+    snprintf(topic, sizeof(topic), "%s/wifi_scan", network().root());
+    network().publishBle(topic, body);
+    n = kept;
+  }
+  evlog("WIFI publish %d/%d", n, wifiNetCount_);
+}
+
+void HaloUi::openBleDetail(int row) {
+  if (infoOverlay_ == nullptr || row < 0 || row >= kBleRows) return;
+  char mac[18];
+  strlcpy(mac, bleRowMac_[row], sizeof(mac));
+  if (mac[0] == 0) return;
+  BleHub::SeenDevice dev;
+  BleHub::SeenHistory hist;
+  uint8_t raw[32];
+  uint8_t rawLen = 0;
+  if (!ble().seenDeviceInfo(mac, &dev, raw, &rawLen, &hist)) return;
+  lv_label_set_text(infoTitle_, dev.name[0] ? dev.name : "(unnamed BLE device)");
+  char buf[64];
+  snprintf(buf, sizeof(buf), "BLE  -  %s", dev.mac);
+  lv_label_set_text(infoSub_, buf);
+  snprintf(buf, sizeof(buf), "%d", dev.rssi);
+  lv_label_set_text(infoRssi_, buf);
+  uint32_t col = kMuted;
+  const char* word = signalWord(dev.rssi, col);
+  lv_label_set_text(infoQual_, word);
+  lv_obj_set_style_text_color(infoQual_, hex(col), 0);
+
+  char body[640];
+  int bn = 0;
+  uint32_t nowMs = millis();
+  uint32_t ageS = (nowMs - dev.seenMs) / 1000UL;
+  uint32_t seenForS = (nowMs - hist.firstSeenMs) / 1000UL;
+  char dur[24];
+  if (seenForS < 60) snprintf(dur, sizeof(dur), "%lu s", (unsigned long)seenForS);
+  else if (seenForS < 3600) snprintf(dur, sizeof(dur), "%lu min", (unsigned long)(seenForS / 60));
+  else snprintf(dur, sizeof(dur), "%lu h %lu m", (unsigned long)(seenForS / 3600), (unsigned long)((seenForS % 3600) / 60));
+  bool staticRandom = ((strtoul(dev.mac, nullptr, 16) >> 22) & 0x3) == 0x3;
+  bn += snprintf(body + bn, sizeof(body) - bn,
+                 "Detected for  %s\nLast seen  %lu s ago\nAddress  %s (%s)\nADV payload  %u bytes",
+                 dur, (unsigned long)ageS, dev.mac, staticRandom ? "random static" : "public / rotating", (unsigned)rawLen);
+  // Parse AD structures into readable lines.
+  size_t i = 0;
+  while (i + 1 < rawLen && bn < (int)sizeof(body) - 48) {
+    uint8_t alen = raw[i];
+    if (alen == 0 || i + 1 + alen > rawLen) break;
+    uint8_t type = raw[i + 1];
+    const uint8_t* d = raw + i + 2;
+    uint8_t dlen = alen - 1;
+    if (type == 0x01 && dlen >= 1) {
+      bn += snprintf(body + bn, sizeof(body) - bn, "\nFlags  0x%02X", d[0]);
+    } else if ((type == 0x02 || type == 0x03) && dlen >= 2) {
+      bn += snprintf(body + bn, sizeof(body) - bn, "\nUUIDs ");
+      for (uint8_t k = 0; k + 1 < dlen && bn < (int)sizeof(body) - 12; k += 2)
+        bn += snprintf(body + bn, sizeof(body) - bn, " 0x%04X", (unsigned)(d[k] | (d[k + 1] << 8)));
+    } else if (type == 0x08 || type == 0x09) {
+      char nm[33];
+      uint8_t n2 = dlen > 32 ? 32 : dlen;
+      memcpy(nm, d, n2);
+      nm[n2] = 0;
+      bn += snprintf(body + bn, sizeof(body) - bn, "\nName  %s", nm);
+    } else if (type == 0x0A && dlen >= 1) {
+      bn += snprintf(body + bn, sizeof(body) - bn, "\nTX power  %d dBm", (int)(int8_t)d[0]);
+    } else if (type == 0xFF && dlen >= 2) {
+      bn += snprintf(body + bn, sizeof(body) - bn, "\nManufacturer  0x%04X (%u bytes)",
+                     (unsigned)(d[0] | (d[1] << 8)), (unsigned)(dlen - 2));
+    } else if (type == 0x16 && dlen >= 2) {
+      bn += snprintf(body + bn, sizeof(body) - bn, "\nService data  0x%04X (%u bytes)",
+                     (unsigned)(d[0] | (d[1] << 8)), (unsigned)(dlen - 2));
+    }
+    i += 1 + alen;
+  }
+  lv_label_set_text(infoBody_, body);
+  char hex[100];
+  size_t hl = 0;
+  static const char* kHex = "0123456789abcdef";
+  for (uint8_t k = 0; k < rawLen && hl + 3 < sizeof(hex); k++) {
+    if (k) hex[hl++] = ' ';
+    hex[hl++] = kHex[raw[k] >> 4];
+    hex[hl++] = kHex[raw[k] & 0x0F];
+  }
+  hex[hl] = 0;
+  lv_label_set_text(infoRaw_, hex);
+  // RSSI history graph (oldest -> newest) so the page answers "how long has it
+  // been detected and how has the signal looked".
+  if (infoChart_ != nullptr && infoChartSer_ != nullptr) {
+    lv_chart_set_series_color(infoChart_, infoChartSer_, lv_color_hex(kBleBlue));
+    if (hist.count >= 2) {
+      lv_obj_clear_flag(infoChart_, LV_OBJ_FLAG_HIDDEN);
+      lv_obj_clear_flag(infoChartLbl_, LV_OBJ_FLAG_HIDDEN);
+      int16_t mn = 127, mx = -128;
+      for (int i = 0; i < 24; i++) {
+        int idx = (hist.head - hist.count + i + 24) % 24;
+        int8_t v = (i < hist.count) ? hist.rssi[idx] : 0;
+        if (i < hist.count) {
+          if (v < mn) mn = v;
+          if (v > mx) mx = v;
+        }
+        lv_chart_set_value_by_id(infoChart_, infoChartSer_, (uint16_t)i,
+                                 i < hist.count ? (lv_coord_t)v : (lv_coord_t)LV_CHART_POINT_NONE);
+      }
+      if (mx - mn < 8) { mn -= 4; mx += 4; }
+      lv_chart_set_range(infoChart_, LV_CHART_AXIS_PRIMARY_Y, (lv_coord_t)(mn - 4), (lv_coord_t)(mx + 4));
+      lv_chart_refresh(infoChart_);
+      snprintf(buf, sizeof(buf), "RSSI history  -  %u samples, one every 15 s", (unsigned)hist.count);
+      lv_label_set_text(infoChartLbl_, buf);
+    } else {
+      lv_obj_add_flag(infoChart_, LV_OBJ_FLAG_HIDDEN);
+      lv_obj_add_flag(infoChartLbl_, LV_OBJ_FLAG_HIDDEN);
+    }
+  }
+  evlog("INFO ble %s", dev.mac);
+  lv_obj_clear_flag(infoOverlay_, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_move_foreground(infoOverlay_);
+}
+
+void HaloUi::openWifiDetail(int row) {
+  if (infoOverlay_ == nullptr || row < 0 || row >= kWifiRows) return;
+  int di = wifiRowIdx_[row];
+  if (di < 0 || di >= wifiNetCount_) return;
+  const WifiNet& w = wifiNets_[di];
+  lv_label_set_text(infoTitle_, w.hidden || w.ssid[0] == 0 ? "(hidden Wi-Fi network)" : w.ssid);
+  char buf[96];
+  snprintf(buf, sizeof(buf), "Wi-Fi  -  %s", w.bssid);
+  lv_label_set_text(infoSub_, buf);
+  snprintf(buf, sizeof(buf), "%d", (int)w.rssi);
+  lv_label_set_text(infoRssi_, buf);
+  uint32_t col = kMuted;
+  const char* word = signalWord((int)w.rssi, col);
+  lv_label_set_text(infoQual_, word);
+  lv_obj_set_style_text_color(infoQual_, hex(col), 0);
+  char since[32] = "--";
+  if (w.firstEpoch > 0) {
+    uint32_t nowEp = (uint32_t)time(nullptr);
+    uint32_t d = nowEp > w.firstEpoch ? nowEp - w.firstEpoch : 0;
+    if (d < 60) snprintf(since, sizeof(since), "%lu s ago", (unsigned long)d);
+    else if (d < 3600) snprintf(since, sizeof(since), "%lu min ago", (unsigned long)(d / 60));
+    else snprintf(since, sizeof(since), "%lu h %lu m ago", (unsigned long)(d / 3600), (unsigned long)((d % 3600) / 60));
+  }
+  char body[360];
+  snprintf(body, sizeof(body),
+           "First detected  %s\nChannel  %u (%s)\nSecurity  %s\nSignal  %d dBm  -  %s\nRank  %d of %d (strongest first)\nBSSID  %s",
+           since, (unsigned)w.ch, w.ch <= 14 ? "2.4 GHz" : "5 GHz", wifiSecLong(w.enc), (int)w.rssi, word,
+           di + 1, wifiNetCount_, w.bssid);
+  lv_label_set_text(infoBody_, body);
+  lv_label_set_text(infoRaw_, "Wi-Fi scans run every 5 min in the background, and every 25 s on this page");
+  if (infoChart_ != nullptr && infoChartSer_ != nullptr) {
+    if (w.histCount >= 1) {
+      lv_obj_clear_flag(infoChart_, LV_OBJ_FLAG_HIDDEN);
+      lv_obj_clear_flag(infoChartLbl_, LV_OBJ_FLAG_HIDDEN);
+      lv_chart_set_series_color(infoChart_, infoChartSer_, lv_color_hex(kGood));
+      int16_t mn = 127, mx = -128;
+      for (int i = 0; i < 24; i++) {
+        if (i < w.histCount) {
+          int idx = (w.histHead - w.histCount + i + 24) % 24;
+          int8_t v = w.rssiHist[idx];
+          if (v < mn) mn = v;
+          if (v > mx) mx = v;
+          lv_chart_set_value_by_id(infoChart_, infoChartSer_, (uint16_t)i, (lv_coord_t)v);
+        } else {
+          lv_chart_set_value_by_id(infoChart_, infoChartSer_, (uint16_t)i, (lv_coord_t)LV_CHART_POINT_NONE);
+        }
+      }
+      if (mx - mn < 8) { mn -= 4; mx += 4; }
+      lv_chart_set_range(infoChart_, LV_CHART_AXIS_PRIMARY_Y, (lv_coord_t)(mn - 4), (lv_coord_t)(mx + 4));
+      lv_chart_refresh(infoChart_);
+      if (w.histCount >= 2) snprintf(buf, sizeof(buf), "RSSI history  -  %u scans", (unsigned)w.histCount);
+      else strlcpy(buf, "RSSI history  -  1 scan so far (tracking)", sizeof(buf));
+      lv_label_set_text(infoChartLbl_, buf);
+    } else {
+      lv_obj_add_flag(infoChart_, LV_OBJ_FLAG_HIDDEN);
+      lv_obj_add_flag(infoChartLbl_, LV_OBJ_FLAG_HIDDEN);
+    }
+  }
+  evlog("INFO wifi %s", w.bssid);
+  lv_obj_clear_flag(infoOverlay_, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_move_foreground(infoOverlay_);
+}
+
+void HaloUi::buildTrendOverlay() {
+  trendOverlay_ = lv_obj_create(lv_layer_top());
+  lv_obj_set_size(trendOverlay_, HALO_LCD_W, HALO_LCD_H);
+  lv_obj_align(trendOverlay_, LV_ALIGN_TOP_LEFT, 0, 0);
+  lv_obj_set_style_bg_color(trendOverlay_, hex(0x000000), 0);
+  lv_obj_set_style_bg_opa(trendOverlay_, LV_OPA_COVER, 0);
+  lv_obj_set_style_border_width(trendOverlay_, 0, 0);
+  lv_obj_set_style_pad_left(trendOverlay_, 10, 0);
+  lv_obj_set_style_pad_right(trendOverlay_, 10, 0);
+  lv_obj_set_style_pad_top(trendOverlay_, 8, 0);
+  lv_obj_set_style_pad_bottom(trendOverlay_, 12, 0);
+  lv_obj_set_style_pad_row(trendOverlay_, 6, 0);
+  lv_obj_set_flex_flow(trendOverlay_, LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_scrollbar_mode(trendOverlay_, LV_SCROLLBAR_MODE_OFF);
+  lv_obj_clear_flag(trendOverlay_, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_add_flag(trendOverlay_, LV_OBJ_FLAG_HIDDEN);
+
+  trendTitle_ = text(trendOverlay_, "TREND", &lv_font_montserrat_12, 0x5AA9FF);
+  lv_obj_set_width(trendTitle_, lv_pct(100));
+  lv_obj_set_style_text_letter_space(trendTitle_, 1, 0);
+  trendVal_ = text(trendOverlay_, "--", &lv_font_montserrat_28, kText);
+  lv_obj_set_width(trendVal_, lv_pct(100));
+
+  trendChart_ = lv_chart_create(trendOverlay_);
+  lv_obj_set_width(trendChart_, lv_pct(100));
+  lv_obj_set_height(trendChart_, 190);
+  lv_obj_set_style_bg_color(trendChart_, hex(kCard), 0);
+  lv_obj_set_style_bg_opa(trendChart_, LV_OPA_COVER, 0);
+  lv_obj_set_style_border_width(trendChart_, 0, 0);
+  lv_obj_set_style_radius(trendChart_, 12, 0);
+  lv_obj_set_style_pad_all(trendChart_, 8, 0);
+  lv_obj_clear_flag(trendChart_, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+  lv_chart_set_type(trendChart_, LV_CHART_TYPE_LINE);
+  lv_chart_set_point_count(trendChart_, TrendHistory::kPoints);
+  lv_chart_set_range(trendChart_, LV_CHART_AXIS_PRIMARY_Y, 0, 1000);
+  lv_chart_set_div_line_count(trendChart_, 4, 0);
+  lv_obj_set_style_line_width(trendChart_, 3, LV_PART_ITEMS);
+  lv_obj_set_style_size(trendChart_, 0, LV_PART_INDICATOR);
+  lv_obj_set_style_line_color(trendChart_, hex(0x1E2531), LV_PART_MAIN);
+  trendSer_ = lv_chart_add_series(trendChart_, lv_color_hex(kGood), LV_CHART_AXIS_PRIMARY_Y);
+
+  trendStats_ = text(trendOverlay_, "", &lv_font_montserrat_12, kMuted);
+  lv_obj_set_width(trendStats_, lv_pct(100));
+  lv_label_set_long_mode(trendStats_, LV_LABEL_LONG_WRAP);
+
+  // Info card: what this sensor watches, healthy bands, live verdict and a
+  // range bar with a marker for the current reading.
+  lv_obj_t* info = lv_obj_create(trendOverlay_);
+  lv_obj_set_width(info, lv_pct(100));
+  lv_obj_set_height(info, LV_SIZE_CONTENT);
+  lv_obj_set_style_bg_color(info, hex(kCard), 0);
+  lv_obj_set_style_bg_opa(info, LV_OPA_COVER, 0);
+  lv_obj_set_style_border_width(info, 0, 0);
+  lv_obj_set_style_radius(info, 12, 0);
+  lv_obj_set_style_pad_all(info, 8, 0);
+  lv_obj_set_style_pad_row(info, 5, 0);
+  lv_obj_set_style_shadow_width(info, 0, 0);
+  lv_obj_set_flex_flow(info, LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_flex_align(info, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+  lv_obj_clear_flag(info, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+
+  trendAbout_ = text(info, "", &lv_font_montserrat_14, kText);
+  lv_obj_set_width(trendAbout_, lv_pct(100));
+  lv_label_set_long_mode(trendAbout_, LV_LABEL_LONG_WRAP);
+
+  trendVerdict_ = text(info, "", &lv_font_montserrat_14, kGood);
+  lv_obj_set_width(trendVerdict_, lv_pct(100));
+
+  lv_obj_t* track = lv_obj_create(info);
+  lv_obj_set_width(track, 144);
+  lv_obj_set_height(track, 14);
+  lv_obj_align(track, LV_ALIGN_LEFT_MID, 0, 0);
+  lv_obj_set_style_bg_color(track, hex(0x262D3A), 0);
+  lv_obj_set_style_bg_opa(track, LV_OPA_COVER, 0);
+  lv_obj_set_style_radius(track, 7, 0);
+  lv_obj_set_style_border_width(track, 0, 0);
+  lv_obj_set_style_pad_all(track, 0, 0);
+  lv_obj_clear_flag(track, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+  auto zone = [&](uint32_t col) {
+    lv_obj_t* z = lv_obj_create(track);
+    lv_obj_set_height(z, 14);
+    lv_obj_set_style_radius(z, 7, 0);
+    lv_obj_set_style_border_width(z, 0, 0);
+    lv_obj_set_style_pad_all(z, 0, 0);
+    lv_obj_set_style_shadow_width(z, 0, 0);
+    lv_obj_set_style_bg_color(z, hex(col), 0);
+    lv_obj_set_style_bg_opa(z, LV_OPA_COVER, 0);
+    lv_obj_clear_flag(z, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+    return z;
+  };
+  trendZoneL_ = zone(0xF0A04B);
+  trendZoneG_ = zone(kGood);
+  trendZoneR_ = zone(0xF0A04B);
+  trendMarker_ = lv_obj_create(track);
+  lv_obj_set_size(trendMarker_, 4, 18);
+  lv_obj_set_style_radius(trendMarker_, 2, 0);
+  lv_obj_set_style_border_width(trendMarker_, 0, 0);
+  lv_obj_set_style_pad_all(trendMarker_, 0, 0);
+  lv_obj_set_style_bg_color(trendMarker_, hex(0xFFFFFF), 0);
+  lv_obj_set_style_bg_opa(trendMarker_, LV_OPA_COVER, 0);
+  lv_obj_clear_flag(trendMarker_, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_y(trendMarker_, -2);
+
+  trendRange_ = text(info, "", &lv_font_montserrat_12, kMuted);
+  lv_obj_set_width(trendRange_, lv_pct(100));
+  lv_label_set_long_mode(trendRange_, LV_LABEL_LONG_WRAP);
+
+  trendSnap_ = text(info, "", &lv_font_montserrat_12, kMuted);
+  lv_obj_set_width(trendSnap_, lv_pct(100));
+  lv_label_set_long_mode(trendSnap_, LV_LABEL_LONG_WRAP);
+
+  lv_obj_t* hint = text(trendOverlay_, "Tap or swipe to close", &lv_font_montserrat_12, kMuted);
+  lv_obj_set_width(hint, lv_pct(100));
+  lv_obj_set_style_text_align(hint, LV_TEXT_ALIGN_CENTER, 0);
+
+  lv_obj_add_event_cb(trendOverlay_, [](lv_event_t* e) {
+    int dir = lv_indev_get_gesture_dir(lv_event_get_indev(e));
+    if (dir == LV_DIR_LEFT || dir == LV_DIR_RIGHT) ui().hideTrend();
+  }, LV_EVENT_GESTURE, nullptr);
+  lv_obj_add_event_cb(trendOverlay_, [](lv_event_t*) { ui().hideTrend(); }, LV_EVENT_CLICKED, nullptr);
+}
+
+void HaloUi::openTrend(int metric) {
+  if (trendOverlay_ == nullptr || trendChart_ == nullptr) return;
+  int16_t ys[TrendHistory::kPoints];
+  uint8_t ok[TrendHistory::kPoints];
+  uint32_t now = (uint32_t)time(nullptr);
+  float vmin = 0, vmax = 0, vnow = 0, vfirst = 0;
+  uint32_t tmin = 0, tmax = 0;
+  int n = trend().series(metric, now, ys, ok, vmin, vmax, vnow, &tmin, &tmax, &vfirst);
+  for (int i = 0; i < TrendHistory::kPoints; i++) {
+    lv_chart_set_value_by_id(trendChart_, trendSer_, (uint16_t)i,
+                             ok[i] ? (lv_coord_t)ys[i] : (lv_coord_t)LV_CHART_POINT_NONE);
+  }
+  lv_chart_refresh(trendChart_);
+  char buf[160];
+  snprintf(buf, sizeof(buf), "%s  -  LAST 12 H", TrendHistory::name(metric));
+  lv_label_set_text(trendTitle_, buf);
+  int dec = TrendHistory::decimals(metric);
+  const TrendRefInfo& ref = trendRefInfo(metric);
+  lv_label_set_text(trendAbout_, ref.about);
+  lv_label_set_text(trendRange_, ref.range);
+  if (n > 0) {
+    snprintf(buf, sizeof(buf), "%.*f %s", dec, vnow, TrendHistory::unit(metric));
+    lv_label_set_text(trendVal_, buf);
+    snprintf(buf, sizeof(buf), "Low %.*f   High %.*f   Samples %d (5 min, saved in flash)", dec, vmin, dec, vmax, n);
+    lv_label_set_text(trendStats_, buf);
+    bool good = vnow >= ref.goodLo && vnow <= ref.goodHi;
+    bool fair = vnow >= ref.fairLo && vnow <= ref.fairHi;
+    const char* word = good ? "GOOD" : (fair ? "FAIR" : "OUTSIDE RANGE");
+    uint32_t col = good ? kGood : (fair ? 0xF0A04B : kBad);
+    const char* phrase = good ? "inside the healthy band" : (fair ? "slightly outside the ideal band" : "outside the recommended band");
+    snprintf(buf, sizeof(buf), "NOW: %s  -  %s", word, phrase);
+    lv_label_set_text(trendVerdict_, buf);
+    lv_obj_set_style_text_color(trendVerdict_, hex(col), 0);
+    char a1[24], a2[24];
+    trendAgo(now, tmin, a1, sizeof(a1));
+    trendAgo(now, tmax, a2, sizeof(a2));
+    float pct = (n > 1 && fabsf(vfirst) > 1e-4f) ? (vnow - vfirst) / fabsf(vfirst) * 100.0f : 0.0f;
+    snprintf(buf, sizeof(buf), "Low at %s   High at %s   Change %+.0f%% over the window", a1, a2, pct);
+    lv_label_set_text(trendSnap_, buf);
+  } else {
+    snprintf(buf, sizeof(buf), "-- %s", TrendHistory::unit(metric));
+    lv_label_set_text(trendVal_, buf);
+    lv_label_set_text(trendStats_, "No samples yet - a point is stored every 5 minutes.");
+    lv_label_set_text(trendVerdict_, "NOW: collecting history");
+    lv_obj_set_style_text_color(trendVerdict_, hex(kMuted), 0);
+    lv_label_set_text(trendSnap_, "");
+  }
+  // Range bar: fair-low zone | good zone | fair-high zone, white marker = now.
+  float span = ref.fairHi - ref.fairLo;
+  if (span < 1e-6f) span = 1.0f;
+  const int W = 144;
+  int leftW = (int)((ref.goodLo - ref.fairLo) / span * W + 0.5f);
+  int goodW = (int)((ref.goodHi - ref.goodLo) / span * W + 0.5f);
+  if (leftW < 0) leftW = 0;
+  if (goodW < 8) goodW = 8;
+  int rightW = W - leftW - goodW;
+  if (rightW < 0) rightW = 0;
+  lv_obj_set_pos(trendZoneL_, 0, 0);
+  lv_obj_set_width(trendZoneL_, leftW);
+  lv_obj_set_pos(trendZoneG_, leftW, 0);
+  lv_obj_set_width(trendZoneG_, goodW);
+  lv_obj_set_pos(trendZoneR_, leftW + goodW, 0);
+  lv_obj_set_width(trendZoneR_, rightW);
+  float mpos = n > 0 ? (vnow - ref.fairLo) / span : 0.0f;
+  if (mpos < 0) mpos = 0;
+  if (mpos > 1) mpos = 1;
+  lv_obj_set_pos(trendMarker_, (int)(mpos * (W - 4) + 0.5f), -2);
+  evlog("TREND open metric=%d samples=%d", metric, n);
+  lv_obj_clear_flag(trendOverlay_, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_move_foreground(trendOverlay_);
+}
+
+void HaloUi::hideTrend() {
+  if (trendOverlay_ != nullptr && !lv_obj_has_flag(trendOverlay_, LV_OBJ_FLAG_HIDDEN)) {
+    evlog("TREND closed");
+    lv_obj_add_flag(trendOverlay_, LV_OBJ_FLAG_HIDDEN);
+  }
+}
+
+void HaloUi::buildNewsOverlay() {
+  newsOverlay_ = lv_obj_create(lv_layer_top());
+  lv_obj_set_size(newsOverlay_, HALO_LCD_W, HALO_LCD_H);
+  lv_obj_align(newsOverlay_, LV_ALIGN_TOP_LEFT, 0, 0);
+  lv_obj_set_style_bg_color(newsOverlay_, hex(0x000000), 0);
+  lv_obj_set_style_bg_opa(newsOverlay_, LV_OPA_COVER, 0);
+  lv_obj_set_style_border_width(newsOverlay_, 0, 0);
+  lv_obj_set_style_pad_left(newsOverlay_, 10, 0);
+  lv_obj_set_style_pad_right(newsOverlay_, 10, 0);
+  lv_obj_set_style_pad_top(newsOverlay_, 10, 0);
+  lv_obj_set_style_pad_bottom(newsOverlay_, 14, 0);
+  lv_obj_set_style_pad_row(newsOverlay_, 8, 0);
+  lv_obj_set_flex_flow(newsOverlay_, LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_scrollbar_mode(newsOverlay_, LV_SCROLLBAR_MODE_OFF);
+  lv_obj_set_scroll_dir(newsOverlay_, LV_DIR_VER);
+  lv_obj_add_flag(newsOverlay_, LV_OBJ_FLAG_HIDDEN);
+
+  newsMeta_ = text(newsOverlay_, "NEWS", &lv_font_montserrat_12, 0x5AA9FF);
+  lv_obj_set_width(newsMeta_, lv_pct(100));
+  lv_label_set_long_mode(newsMeta_, LV_LABEL_LONG_WRAP);
+  newsTitle_ = text(newsOverlay_, "", &lv_font_montserrat_18, kText);
+  lv_obj_set_width(newsTitle_, lv_pct(100));
+  lv_label_set_long_mode(newsTitle_, LV_LABEL_LONG_WRAP);
+  newsBody_ = text(newsOverlay_, "", &lv_font_montserrat_14, kText);
+  lv_obj_set_width(newsBody_, lv_pct(100));
+  lv_label_set_long_mode(newsBody_, LV_LABEL_LONG_WRAP);
+  lv_obj_t* hint = text(newsOverlay_, "Tap or swipe to close", &lv_font_montserrat_12, kMuted);
+  lv_obj_set_width(hint, lv_pct(100));
+  lv_obj_set_style_text_align(hint, LV_TEXT_ALIGN_CENTER, 0);
+
+  lv_obj_add_event_cb(newsOverlay_, [](lv_event_t* e) {
+    int dir = lv_indev_get_gesture_dir(lv_event_get_indev(e));
+    if (dir == LV_DIR_LEFT || dir == LV_DIR_RIGHT) ui().hideNewsDetail();
+  }, LV_EVENT_GESTURE, nullptr);
+  lv_obj_add_event_cb(newsOverlay_, [](lv_event_t*) { ui().hideNewsDetail(); },
+                      LV_EVENT_CLICKED, nullptr);
+}
+
+void HaloUi::openNewsDetail(int idx) {
+  NewsData d;
+  if (!newsSvc().snapshot(d) || idx < 0 || idx >= d.nItems) return;
+  const NewsItem& it = d.items[idx];
+  evlog("NEWS opened idx=%d", idx);
+  char meta[80];
+  snprintf(meta, sizeof(meta), "%s%s%s", it.source, it.when[0] ? "  -  " : "", it.when);
+  lv_label_set_text(newsMeta_, meta);
+  lv_label_set_text(newsTitle_, it.title);
+  lv_label_set_text(newsBody_, it.summary[0] ? it.summary : "No summary available.");
+  if (newsOverlay_ != nullptr) {
+    lv_obj_clear_flag(newsOverlay_, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_move_foreground(newsOverlay_);
+  }
+}
+
+void HaloUi::hideNewsDetail() {
+  if (newsOverlay_ != nullptr && !lv_obj_has_flag(newsOverlay_, LV_OBJ_FLAG_HIDDEN)) {
+    evlog("NEWS closed");
+    lv_obj_add_flag(newsOverlay_, LV_OBJ_FLAG_HIDDEN);
   }
 }
 
@@ -590,6 +1603,7 @@ void HaloUi::buildAir(lv_obj_t* tile) {
   text(aqi, "AIR QUALITY", &lv_font_montserrat_12, kMuted);
   aqiValue_ = text(aqi, "--", &lv_font_montserrat_28, kText);
   aqiCat_ = text(aqi, "Waiting for air", &lv_font_montserrat_14, kMuted);
+  watchTrend(aqi, TrendHistory::AQI);
 
   lv_obj_t* co2 = card(tile, 52);
   lv_obj_set_style_pad_left(co2, 16, 0);
@@ -599,6 +1613,7 @@ void HaloUi::buildAir(lv_obj_t* tile) {
   co2Value_ = text(co2, "--", &lv_font_montserrat_28, kText);
   lv_obj_add_flag(co2Value_, LV_OBJ_FLAG_IGNORE_LAYOUT);
   lv_obj_align(co2Value_, LV_ALIGN_RIGHT_MID, -2, 0);
+  watchTrend(co2, TrendHistory::CO2);
 
   lv_obj_t* climate = lv_obj_create(tile);
   lv_obj_set_width(climate, lv_pct(100));
@@ -624,6 +1639,7 @@ void HaloUi::buildAir(lv_obj_t* tile) {
   lv_obj_set_style_translate_y(tempValue_, 3, 0);
   lv_obj_set_style_translate_y(tempUnit_, -5, 0);
   watchTap(temp, 0);
+  lv_obj_add_event_cb(temp, HaloUi::onTrendTap, LV_EVENT_CLICKED, (void*)(intptr_t)TrendHistory::TEMP);
 
   lv_obj_t* hum = card(climate, 74);
   lv_obj_set_width(hum, 78);
@@ -639,6 +1655,7 @@ void HaloUi::buildAir(lv_obj_t* tile) {
   lv_obj_t* humUnit = text(hum, "%", &lv_font_montserrat_12, kMuted);
   lv_obj_set_style_translate_y(humUnit, -5, 0);
   watchTap(hum, 1);
+  lv_obj_add_event_cb(hum, HaloUi::onTrendTap, LV_EVENT_CLICKED, (void*)(intptr_t)TrendHistory::HUM);
 
   lv_obj_t* pressure = card(tile, 50);
   lv_obj_set_style_pad_left(pressure, 16, 0);
@@ -648,6 +1665,7 @@ void HaloUi::buildAir(lv_obj_t* tile) {
   pressureValue_ = text(pressure, "--", &lv_font_montserrat_28, kText);
   lv_obj_add_flag(pressureValue_, LV_OBJ_FLAG_IGNORE_LAYOUT);
   lv_obj_align(pressureValue_, LV_ALIGN_RIGHT_MID, -2, 0);
+  watchTrend(pressure, TrendHistory::PRES);
 
   const char* pmNames[] = {"PM1", "PM2.5", "PM4", "PM10"};
   for (int i = 0; i < 4; i++) {
@@ -659,6 +1677,7 @@ void HaloUi::buildAir(lv_obj_t* tile) {
     pmValue_[i] = text(row, "--", &lv_font_montserrat_28, kText);
     lv_obj_add_flag(pmValue_[i], LV_OBJ_FLAG_IGNORE_LAYOUT);
     lv_obj_align(pmValue_[i], LV_ALIGN_RIGHT_MID, -2, 0);
+    watchTrend(row, TrendHistory::PM1 + i);
   }
 
   lv_obj_t* voc = card(tile, 76);
@@ -671,6 +1690,7 @@ void HaloUi::buildAir(lv_obj_t* tile) {
   vocValue_ = text(voc, "--", &lv_font_montserrat_28, kText);
   lv_obj_add_flag(vocValue_, LV_OBJ_FLAG_IGNORE_LAYOUT);
   lv_obj_align(vocValue_, LV_ALIGN_RIGHT_MID, -2, 0);
+  watchTrend(voc, TrendHistory::VOC);
 }
 
 void HaloUi::buildGases(lv_obj_t* tile) {
@@ -698,52 +1718,248 @@ void HaloUi::buildGases(lv_obj_t* tile) {
     gasValue_[i] = text(row, "--", &lv_font_montserrat_28, kText);
     lv_obj_align(gasValue_[i], LV_ALIGN_RIGHT_MID, -4, 0);
     watchTap(row, 2 + i);
+    static const int kGasTrend[7] = {TrendHistory::CO, TrendHistory::NO2, TrendHistory::H2,
+                                     TrendHistory::CH4, TrendHistory::ETHANOL, TrendHistory::NH3,
+                                     TrendHistory::NOX};
+    lv_obj_add_event_cb(row, HaloUi::onTrendTap, LV_EVENT_CLICKED, (void*)(intptr_t)kGasTrend[i]);
+  }
+}
+
+namespace {
+constexpr uint32_t kWifiHistAddr[2] = {0x930000, 0x931000};
+constexpr uint32_t kWifiHistBankSize = 0x1000;
+constexpr uint32_t kWifiHistMagic = 0x57494648u;  // 'FWIH' little-endian tag
+uint32_t wifiHistCrc(const uint8_t* p, size_t n) {
+  uint32_t c = 0xFFFFFFFFu;
+  for (size_t i = 0; i < n; i++) {
+    c ^= p[i];
+    for (int k = 0; k < 8; k++) c = (c >> 1) ^ (0xEDB88320u & (0u - (c & 1u)));
+  }
+  return ~c;
+}
+void histPut32(uint8_t* p, uint32_t v) { p[0]=(uint8_t)v; p[1]=(uint8_t)(v>>8); p[2]=(uint8_t)(v>>16); p[3]=(uint8_t)(v>>24); }
+uint32_t histGet32(const uint8_t* p) { return (uint32_t)p[0] | ((uint32_t)p[1]<<8) | ((uint32_t)p[2]<<16) | ((uint32_t)p[3]<<24); }
+}  // namespace
+
+namespace {
+const char* wifiSecName(uint8_t enc) {
+  switch (enc) {
+    case 0: return "OPEN";
+    case 1: return "WEP";
+    case 2: return "WPA";
+    case 3: return "WPA2";
+    case 4: return "WPA/2";
+    case 5: return "WPA2-ENT";
+    case 6: return "WPA3";
+    case 7: return "WPA2/3";
+    default: return "ENC";
+  }
+}
+}  // namespace
+
+void HaloUi::loadWifiHist() {
+  wifiHistLoaded_ = true;
+  if (wifiSaved_ == nullptr) return;
+  esp_flash_t* chip = esp_flash_default_chip;
+  if (chip == nullptr) return;
+  uint8_t* buf = static_cast<uint8_t*>(heap_caps_malloc(kWifiHistBankSize, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+  if (buf == nullptr) return;
+  int best = -1;
+  uint32_t bestEpoch = 0;
+  for (int bnk = 0; bnk < 2; bnk++) {
+    if (esp_flash_read(chip, buf, kWifiHistAddr[bnk], 64) != ESP_OK) continue;
+    if (histGet32(buf) != kWifiHistMagic) continue;
+    uint32_t epoch = histGet32(buf + 4);
+    uint16_t cnt = (uint16_t)(buf[8] | (buf[9] << 8));
+    uint32_t len = histGet32(buf + 10);
+    if (cnt > kWifiMax || len < 20 || len > kWifiHistBankSize) continue;
+    if (esp_flash_read(chip, buf, kWifiHistAddr[bnk], len) != ESP_OK) continue;
+    if (histGet32(buf + len - 4) != wifiHistCrc(buf, len - 4)) continue;
+    if (best < 0 || epoch > bestEpoch) {
+      best = bnk;
+      bestEpoch = epoch;
+    }
+  }
+  if (best >= 0) {
+    wifiHistBank_ = (uint8_t)best;
+    if (esp_flash_read(chip, buf, kWifiHistAddr[best], kWifiHistBankSize) == ESP_OK) {
+      uint16_t cnt = (uint16_t)(buf[8] | (buf[9] << 8));
+      wifiSavedCount_ = cnt > kWifiMax ? kWifiMax : cnt;
+      for (int i = 0; i < wifiSavedCount_; i++) {
+        const uint8_t* e = buf + 16 + i * 48;
+        memcpy(wifiSaved_[i].bssid, e, 18);
+        wifiSaved_[i].bssid[17] = 0;
+        wifiSaved_[i].firstEpoch = histGet32(e + 18);
+        wifiSaved_[i].count = e[22] > 24 ? 24 : e[22];
+        wifiSaved_[i].head = e[23] % 24;
+        memcpy(wifiSaved_[i].rssi, e + 24, 24);
+      }
+    }
+  }
+  heap_caps_free(buf);
+}
+
+void HaloUi::saveWifiHist() {
+  if (wifiNets_ == nullptr || wifiNetCount_ == 0) return;
+  uint32_t nowEp = (uint32_t)time(nullptr);
+  if (nowEp < 1700000000UL) return;
+  esp_flash_t* chip = esp_flash_default_chip;
+  if (chip == nullptr) return;
+  uint8_t* buf = static_cast<uint8_t*>(heap_caps_malloc(kWifiHistBankSize, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+  if (buf == nullptr) return;
+  memset(buf, 0, 16);
+  int cnt = 0;
+  for (int i = 0; i < wifiNetCount_ && cnt < kWifiMax; i++) {
+    const WifiNet& w = wifiNets_[i];
+    if (w.histCount == 0) continue;
+    uint8_t* e = buf + 16 + cnt * 48;
+    memcpy(e, w.bssid, 18);
+    histPut32(e + 18, w.firstEpoch ? w.firstEpoch : nowEp);
+    e[22] = w.histCount;
+    e[23] = w.histHead;
+    memcpy(e + 24, w.rssiHist, 24);
+    cnt++;
+  }
+  if (cnt == 0) {
+    heap_caps_free(buf);
+    return;
+  }
+  uint32_t len = 16 + cnt * 48 + 4;
+  histPut32(buf, kWifiHistMagic);
+  histPut32(buf + 4, nowEp);
+  buf[8] = (uint8_t)(cnt & 0xFF);
+  buf[9] = (uint8_t)((cnt >> 8) & 0xFF);
+  histPut32(buf + 10, len);
+  histPut32(buf + len - 4, wifiHistCrc(buf, len - 4));
+  int target = 1 - wifiHistBank_;
+  if (esp_flash_erase_region(chip, kWifiHistAddr[target], kWifiHistBankSize) == ESP_OK &&
+      esp_flash_write(chip, buf, kWifiHistAddr[target], len) == ESP_OK) {
+    wifiHistBank_ = (uint8_t)target;
+  }
+  heap_caps_free(buf);
+}
+
+void HaloUi::buildWifi(lv_obj_t* tile) {
+  buildMenu(tile, kWiFiPage);
+  lv_obj_t* title = text(tile, "WI-FI NETWORKS", &lv_font_montserrat_14, kGood);
+  wifiStatus_ = text(tile, "", &lv_font_montserrat_12, kMuted);
+  lv_obj_t* col = lv_obj_create(tile);
+  lv_obj_set_width(col, lv_pct(100));
+  lv_obj_set_height(col, 0);
+  lv_obj_set_flex_grow(col, 1);
+  lv_obj_set_flex_flow(col, LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_flex_align(col, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_set_style_pad_row(col, 2, 0);
+  lv_obj_set_style_bg_opa(col, LV_OPA_TRANSP, 0);
+  lv_obj_set_style_border_width(col, 0, 0);
+  lv_obj_set_style_pad_all(col, 0, 0);
+  lv_obj_clear_flag(col, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_scrollbar_mode(col, LV_SCROLLBAR_MODE_OFF);
+  wifiEmpty_ = text(col, "Scanning Wi-Fi...", &lv_font_montserrat_14, kMuted);
+  lv_obj_set_width(wifiEmpty_, lv_pct(100));
+  lv_obj_set_style_text_align(wifiEmpty_, LV_TEXT_ALIGN_CENTER, 0);
+  for (int i = 0; i < kWifiRows; i++) {
+    BleRow& r = wifiRows_[i];
+    r.box = card(col, 42);
+    lv_obj_add_flag(r.box, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(r.box, HaloUi::onWifiRowTap, LV_EVENT_CLICKED, (void*)(intptr_t)i);
+    lv_obj_set_style_pad_all(r.box, 4, 0);
+    lv_obj_set_flex_flow(r.box, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(r.box, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_t* left = lv_obj_create(r.box);
+    lv_obj_set_width(left, 0);
+    lv_obj_set_flex_grow(left, 1);
+    lv_obj_set_height(left, LV_SIZE_CONTENT);
+    lv_obj_set_style_bg_opa(left, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(left, 0, 0);
+    lv_obj_set_style_pad_all(left, 0, 0);
+    lv_obj_set_flex_flow(left, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(left, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER);
+    lv_obj_clear_flag(left, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+    r.name = text(left, "", &lv_font_montserrat_14, kText);
+    lv_obj_set_width(r.name, lv_pct(100));
+    lv_label_set_long_mode(r.name, LV_LABEL_LONG_DOT);
+    r.mac = text(left, "", &lv_font_montserrat_12, kMuted);
+    lv_obj_set_width(r.mac, lv_pct(100));
+    lv_label_set_long_mode(r.mac, LV_LABEL_LONG_DOT);
+    r.rssi = text(r.box, "", &lv_font_montserrat_12, kBleBlue);
+    lv_obj_set_width(r.rssi, 50);
+    lv_obj_set_style_text_align(r.rssi, LV_TEXT_ALIGN_RIGHT, 0);
+  }
+  wifiPageLbl_ = text(tile, "", &lv_font_montserrat_12, kMuted);
+  lv_obj_set_width(wifiPageLbl_, lv_pct(100));
+  lv_obj_set_style_text_align(wifiPageLbl_, LV_TEXT_ALIGN_CENTER, 0);
+  refreshWifiPage();
+}
+
+void HaloUi::refreshWifiPage() {
+  if (wifiNets_ == nullptr) return;
+  int n = wifiNetCount_;
+  int pages = n > 0 ? (n + kWifiRows - 1) / kWifiRows : 1;
+  if (wifiPage_ >= pages) wifiPage_ = pages - 1;
+  if (wifiPage_ < 0) wifiPage_ = 0;
+  char buf[96];
+  if (wifiStatus_ != nullptr) {
+    if (wifiScanPending_) strlcpy(buf, "Scanning...", sizeof(buf));
+    else snprintf(buf, sizeof(buf), "%d networks found", n);
+    const char* cur = lv_label_get_text(wifiStatus_);
+    if (cur == nullptr || strcmp(cur, buf) != 0) lv_label_set_text(wifiStatus_, buf);
+  }
+  if (wifiPageLbl_ != nullptr) {
+    snprintf(buf, sizeof(buf), "Page %d of %d", wifiPage_ + 1, pages);
+    const char* cur = lv_label_get_text(wifiPageLbl_);
+    if (cur == nullptr || strcmp(cur, buf) != 0) lv_label_set_text(wifiPageLbl_, buf);
+  }
+  int base = wifiPage_ * kWifiRows;
+  for (int i = 0; i < kWifiRows; i++) {
+    BleRow& r = wifiRows_[i];
+    if (r.box == nullptr) continue;
+    int di = base + i;
+    if (di < n) {
+      wifiRowIdx_[i] = di;
+      lv_obj_clear_flag(r.box, LV_OBJ_FLAG_HIDDEN);
+      const WifiNet& w = wifiNets_[di];
+      auto setIfChanged = [](lv_obj_t* l, const char* v) {
+        const char* cur = lv_label_get_text(l);
+        if (cur == nullptr || strcmp(cur, v) != 0) lv_label_set_text(l, v);
+      };
+      setIfChanged(r.name, w.hidden || w.ssid[0] == 0 ? "(hidden)" : w.ssid);
+      char sub[64];
+      snprintf(sub, sizeof(sub), "%s  ch%u  %s", w.bssid, (unsigned)w.ch, wifiSecName(w.enc));
+      setIfChanged(r.mac, sub);
+      snprintf(buf, sizeof(buf), "%d dBm", (int)w.rssi);
+      setIfChanged(r.rssi, buf);
+    } else {
+      wifiRowIdx_[i] = -1;
+      lv_obj_add_flag(r.box, LV_OBJ_FLAG_HIDDEN);
+    }
+  }
+  if (wifiEmpty_ != nullptr) {
+    if (n > 0 || wifiScanPending_) lv_obj_add_flag(wifiEmpty_, LV_OBJ_FLAG_HIDDEN);
+    else lv_obj_clear_flag(wifiEmpty_, LV_OBJ_FLAG_HIDDEN);
   }
 }
 
 void HaloUi::buildDevice(lv_obj_t* tile) {
   buildMenu(tile, kDevicePage);
-
-  // Temperature unit: two buttons that behave as a radio group.
-  lv_obj_t* units = card(tile, 78);
-  lv_obj_set_flex_flow(units, LV_FLEX_FLOW_COLUMN);
-  lv_obj_set_flex_align(units, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-  lv_obj_set_style_pad_row(units, 6, 0);
-  text(units, "TEMPERATURE UNIT", &lv_font_montserrat_12, kMuted);
-  lv_obj_t* unitRow = lv_obj_create(units);
-  lv_obj_set_width(unitRow, lv_pct(100));
-  lv_obj_set_height(unitRow, 36);
-  lv_obj_set_style_bg_opa(unitRow, LV_OPA_TRANSP, 0);
-  lv_obj_set_style_border_width(unitRow, 0, 0);
-  lv_obj_set_style_pad_all(unitRow, 0, 0);
-  lv_obj_set_flex_flow(unitRow, LV_FLEX_FLOW_ROW);
-  lv_obj_set_flex_align(unitRow, LV_FLEX_ALIGN_SPACE_EVENLY, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-  lv_obj_clear_flag(unitRow, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
-  const char* unitNames[2] = {"\xC2\xB0" "F", "\xC2\xB0" "C"};
-  const uint8_t unitIds[2] = {TEMP_F, TEMP_C};
-  for (int i = 0; i < 2; i++) {
-    lv_obj_t* btn = lv_obj_create(unitRow);
-    lv_obj_set_size(btn, 66, 34);
-    lv_obj_set_style_radius(btn, 17, 0);
-    lv_obj_set_style_border_width(btn, 0, 0);
-    lv_obj_set_style_pad_all(btn, 0, 0);
-    lv_obj_set_style_shadow_width(btn, 0, 0);
-    lv_obj_clear_flag(btn, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_add_flag(btn, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_add_event_cb(btn, HaloUi::onUnitTap, LV_EVENT_CLICKED, (void*)(intptr_t)unitIds[i]);
-    lv_obj_t* mark = text(btn, unitNames[i], &lv_font_montserrat_18, kText);
-    lv_obj_center(mark);
-    lv_obj_clear_flag(mark, LV_OBJ_FLAG_CLICKABLE);
-    unitBtn_[i] = btn;
+  lv_obj_set_flex_align(tile, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  {
+    lv_obj_t* pt = text(tile, "DEVICE & SENSORS", &lv_font_montserrat_12, kText);
+    lv_obj_set_width(pt, lv_pct(100));
+    lv_obj_set_style_text_align(pt, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_set_style_text_letter_space(pt, 1, 0);
   }
-  updateUnitButtons();
 
-  lv_obj_t* body = card(tile, 280);
+  lv_obj_t* body = card(tile, 352);
   lv_obj_set_flex_flow(body, LV_FLEX_FLOW_COLUMN);
-  lv_obj_set_style_pad_row(body, 8, 0);
-  devBody_ = text(body, "Starting", &lv_font_montserrat_14, kText);
+  lv_obj_set_style_pad_row(body, 6, 0);
+  devName_ = text(body, "", &lv_font_montserrat_14, kText);
+  lv_obj_set_width(devName_, lv_pct(100));
+  lv_label_set_long_mode(devName_, LV_LABEL_LONG_DOT);
+  devBody_ = text(body, "Starting", &lv_font_montserrat_12, kText);
   lv_label_set_long_mode(devBody_, LV_LABEL_LONG_WRAP);
   lv_obj_set_width(devBody_, lv_pct(100));
+  lv_obj_set_style_text_line_space(devBody_, 3, 0);
 
   // Weather location lives here now (was its own page): typing box,
   // then SET underneath, and REBOOT (HOLD) at the very bottom.
@@ -803,6 +2019,17 @@ void HaloUi::buildDevice(lv_obj_t* tile) {
     return b;
   };
 
+  // Flexible spacer pins the weather location + reboot to the bottom while
+  // leaving the status card its full height at the top.
+  lv_obj_t* spacer = lv_obj_create(tile);
+  lv_obj_set_width(spacer, lv_pct(100));
+  lv_obj_set_height(spacer, 0);
+  lv_obj_set_flex_grow(spacer, 1);
+  lv_obj_set_style_bg_opa(spacer, LV_OPA_TRANSP, 0);
+  lv_obj_set_style_border_width(spacer, 0, 0);
+  lv_obj_set_style_pad_all(spacer, 0, 0);
+  lv_obj_clear_flag(spacer, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+
   // (settingBlock is defined below buildDevice, so style this block inline.)
   lv_obj_t* locBlock = lv_obj_create(tile);
   lv_obj_set_width(locBlock, lv_pct(100));
@@ -837,11 +2064,11 @@ lv_obj_t* settingBlock(lv_obj_t* tile, const char* heading) {
   lv_obj_set_style_bg_opa(block, LV_OPA_COVER, 0);
   lv_obj_set_style_border_width(block, 0, 0);
   lv_obj_set_style_radius(block, 14, 0);
-  lv_obj_set_style_pad_all(block, 10, 0);
+  lv_obj_set_style_pad_all(block, 6, 0);
   lv_obj_set_style_shadow_width(block, 0, 0);
   lv_obj_set_flex_flow(block, LV_FLEX_FLOW_COLUMN);
   lv_obj_set_flex_align(block, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-  lv_obj_set_style_pad_row(block, 10, 0);
+  lv_obj_set_style_pad_row(block, 6, 0);
   lv_obj_clear_flag(block, LV_OBJ_FLAG_SCROLLABLE);
   lv_obj_t* head = text(block, heading, &lv_font_montserrat_12, kMuted);
   lv_obj_set_style_text_letter_space(head, 1, 0);
@@ -859,7 +2086,7 @@ lv_obj_t* pageTitle(lv_obj_t* tile, const char* title) {
 lv_obj_t* pillBtn(lv_obj_t* parent, const char* labelText, void (*cb)(lv_event_t*), intptr_t arg) {
   lv_obj_t* btn = lv_obj_create(parent);
   lv_obj_set_width(btn, lv_pct(100));
-  lv_obj_set_height(btn, 52);
+  lv_obj_set_height(btn, 44);
   lv_obj_set_style_radius(btn, 14, 0);
   lv_obj_set_style_border_width(btn, 0, 0);
   lv_obj_set_style_pad_all(btn, 0, 0);
@@ -960,8 +2187,21 @@ lv_obj_t* stepperRow(lv_obj_t* parent, lv_obj_t** valueOut, void (*cb)(lv_event_
 
 void HaloUi::buildSettings(lv_obj_t* tile) {
   buildMenu(tile, kSettingsPage);
-  pageTitle(tile, "RING AND DISPLAY");
+  pageTitle(tile, "LIGHT & DISPLAY");
   lv_obj_set_flex_align(tile, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+
+  lv_obj_t* screenBlock = settingBlock(tile, "SCREEN BRIGHTNESS");
+  sliderRow(screenBlock, &brightSlider_, &brightPct_, HaloUi::onBrightChange, HaloUi::onBrightRelease);
+
+  auto makeToggle = [&](int id, const char* heading) {
+    lv_obj_t* block = settingBlock(tile, heading);
+    lv_obj_t* btn = pillBtn(block, "OFF", HaloUi::onToggleTap, id);
+    tglBtn_[id] = btn;
+    tglLabel_[id] = lv_obj_get_child(btn, 0);
+  };
+  makeToggle(TglNight, "NIGHT MODE");
+  makeToggle(TglClock, "24-HOUR CLOCK");
+  makeToggle(TglBlink, "STARTUP BLINK");
 
   lv_obj_t* ringBlock = settingBlock(tile, "RING LIGHT");
   ringBtn_ = pillBtn(ringBlock, "ON", HaloUi::onRingTap, 0);
@@ -975,7 +2215,7 @@ void HaloUi::buildSettings(lv_obj_t* tile) {
   lv_obj_set_style_text_align(ringEffectVal_, LV_TEXT_ALIGN_CENTER, 0);
   lv_obj_t* effectBtns = lv_obj_create(effectBlock);
   lv_obj_set_width(effectBtns, lv_pct(100));
-  lv_obj_set_height(effectBtns, 52);
+  lv_obj_set_height(effectBtns, 44);
   lv_obj_set_style_bg_opa(effectBtns, LV_OPA_TRANSP, 0);
   lv_obj_set_style_border_width(effectBtns, 0, 0);
   lv_obj_set_style_pad_all(effectBtns, 0, 0);
@@ -986,7 +2226,7 @@ void HaloUi::buildSettings(lv_obj_t* tile) {
     lv_obj_t* b = lv_obj_create(effectBtns);
     lv_obj_set_width(b, lv_pct(50));
     lv_obj_set_flex_grow(b, 1);
-    lv_obj_set_height(b, 52);
+    lv_obj_set_height(b, 44);
     lv_obj_set_style_radius(b, 14, 0);
     lv_obj_set_style_border_width(b, 0, 0);
     lv_obj_set_style_pad_all(b, 0, 0);
@@ -1005,20 +2245,12 @@ void HaloUi::buildSettings(lv_obj_t* tile) {
   effectBtn("+", 1);
 
   lv_obj_t* ringBrightBlock = settingBlock(tile, "RING BRIGHTNESS");
-  sliderRow(ringBrightBlock, &ringBrightSlider_, &ringBrightPct_, HaloUi::onRingBrightChange, nullptr);
-
-  lv_obj_t* screenBlock = settingBlock(tile, "SCREEN BRIGHTNESS");
-  sliderRow(screenBlock, &brightSlider_, &brightPct_, HaloUi::onBrightChange, HaloUi::onBrightRelease);
-
-  lv_obj_t* blinkBlock = settingBlock(tile, "STARTUP BLINK");
-  lv_obj_t* blinkBtn = pillBtn(blinkBlock, "OFF", HaloUi::onToggleTap, TglBlink);
-  tglBtn_[TglBlink] = blinkBtn;
-  tglLabel_[TglBlink] = lv_obj_get_child(blinkBtn, 0);
+  sliderRow(ringBrightBlock, &ringBrightSlider_, &ringBrightPct_, HaloUi::onRingBrightChange, HaloUi::onRingBrightRelease);
 }
 
 void HaloUi::buildSettings2(lv_obj_t* tile) {
   buildMenu(tile, kSettings2Page);
-  pageTitle(tile, "PAGE & SENSOR");
+  pageTitle(tile, "PAGES & SENSORS");
   lv_obj_set_flex_align(tile, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 
   auto makeToggle = [&](int id, const char* heading) {
@@ -1027,14 +2259,49 @@ void HaloUi::buildSettings2(lv_obj_t* tile) {
     tglBtn_[id] = btn;
     tglLabel_[id] = lv_obj_get_child(btn, 0);
   };
-  makeToggle(TglNight, "NIGHT MODE");
   makeToggle(TglRotation, "PAGE ROTATION");
 
   // Delay timer sits directly under the rotation switch.
   lv_obj_t* intervalBlock = settingBlock(tile, "PAGE INTERVAL");
   stepperRow(intervalBlock, &cycleVal_, HaloUi::onCycleStep, 64);
 
+  makeToggle(TglHistory, "AQI HISTORY");
   makeToggle(TglAsc, "CO2 CALIBRATION");
+
+  // Temperature unit: two pill buttons in a radio group (moved from Device).
+  lv_obj_t* unitBlock = settingBlock(tile, "TEMPERATURE UNIT");
+  lv_obj_t* unitRow = lv_obj_create(unitBlock);
+  lv_obj_set_width(unitRow, lv_pct(100));
+  lv_obj_set_height(unitRow, 42);
+  lv_obj_set_style_bg_opa(unitRow, LV_OPA_TRANSP, 0);
+  lv_obj_set_style_border_width(unitRow, 0, 0);
+  lv_obj_set_style_pad_all(unitRow, 0, 0);
+  lv_obj_set_style_pad_column(unitRow, 8, 0);
+  lv_obj_set_flex_flow(unitRow, LV_FLEX_FLOW_ROW);
+  lv_obj_set_flex_align(unitRow, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_clear_flag(unitRow, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+  const char* unitNames[2] = {"\xC2\xB0" "F", "\xC2\xB0" "C"};
+  const uint8_t unitIds[2] = {TEMP_F, TEMP_C};
+  for (int i = 0; i < 2; i++) {
+    lv_obj_t* btn = lv_obj_create(unitRow);
+    lv_obj_set_height(btn, 42);
+    lv_obj_set_width(btn, 0);
+    lv_obj_set_flex_grow(btn, 1);
+    lv_obj_set_style_radius(btn, 14, 0);
+    lv_obj_set_style_border_width(btn, 0, 0);
+    lv_obj_set_style_pad_all(btn, 0, 0);
+    lv_obj_set_style_shadow_width(btn, 0, 0);
+    lv_obj_set_style_bg_color(btn, hex(0x2C3544), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(btn, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_clear_flag(btn, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(btn, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(btn, HaloUi::onUnitTap, LV_EVENT_CLICKED, (void*)(intptr_t)unitIds[i]);
+    lv_obj_t* mark = text(btn, unitNames[i], &lv_font_montserrat_18, kText);
+    lv_obj_center(mark);
+    lv_obj_clear_flag(mark, LV_OBJ_FLAG_CLICKABLE);
+    unitBtn_[i] = btn;
+  }
+  updateUnitButtons();
 }
 
 namespace {
@@ -1097,7 +2364,7 @@ void HaloUi::refreshWifiStatus() {
 
 void HaloUi::buildSettings5(lv_obj_t* tile) {
   buildMenu(tile, kSettings5Page);
-  pageTitle(tile, "WIFI");
+  pageTitle(tile, "WI-FI & NETWORK");
   lv_obj_set_flex_align(tile, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
   lv_obj_set_style_pad_row(tile, 6, 0);
 
@@ -1564,6 +2831,10 @@ void HaloUi::showAlert(const char* message) {
   if (alertOnScreen_) {
     if (detailOverlay_ != nullptr) lv_obj_add_flag(detailOverlay_, LV_OBJ_FLAG_HIDDEN);
     if (reportOverlay_ != nullptr) lv_obj_add_flag(reportOverlay_, LV_OBJ_FLAG_HIDDEN);
+    if (newsOverlay_ != nullptr) lv_obj_add_flag(newsOverlay_, LV_OBJ_FLAG_HIDDEN);
+    if (trendOverlay_ != nullptr) lv_obj_add_flag(trendOverlay_, LV_OBJ_FLAG_HIDDEN);
+    if (stockOverlay_ != nullptr) lv_obj_add_flag(stockOverlay_, LV_OBJ_FLAG_HIDDEN);
+    if (infoOverlay_ != nullptr) lv_obj_add_flag(infoOverlay_, LV_OBJ_FLAG_HIDDEN);
     if (alertOverlay_ != nullptr) {
       lv_obj_set_style_bg_color(alertOverlay_, hex(initBg), 0);
       lv_obj_clear_flag(alertOverlay_, LV_OBJ_FLAG_HIDDEN);
@@ -1659,7 +2930,8 @@ void HaloUi::updateToggles() {
 
 void HaloUi::stepCycle(int dir) {
   Settings& cfg = settings();
-  int v = (int)cfg.pageIntervalS + dir * 10;
+  int cur = (int)cfg.pageIntervalS;
+  int v = dir > 0 ? ((cur / 10) + 1) * 10 : (cur <= 10 ? 0 : ((cur - 1) / 10) * 10);
   if (v < 0) v = 0;
   if (v > 300) v = 300;
   cfg.pageIntervalS = (uint16_t)v;
@@ -1763,6 +3035,15 @@ void HaloUi::toggleRing() {
   cfg.ringOn = ring().power();
   cfg.save();
   evlog("RING %s saved", cfg.ringOn ? "on" : "off");
+  // Repaint the pill immediately: refresh() only runs on a new sensor reading,
+  // so without this the ON/OFF label lags a few seconds and taps look ignored.
+  if (ringBtnLabel_ != nullptr) {
+    bool on = ring().power();
+    lv_label_set_text(ringBtnLabel_, on ? "ON" : "OFF");
+    lv_obj_set_style_bg_color(ringBtn_, hex(on ? kGood : 0x2C3544), 0);
+    lv_obj_set_style_bg_opa(ringBtn_, LV_OPA_COVER, 0);
+    lv_obj_set_style_text_color(ringBtnLabel_, hex(on ? 0x04140C : kText), 0);
+  }
 }
 
 void HaloUi::applyBrightness(int pct, bool persist) {
@@ -1783,14 +3064,21 @@ void HaloUi::applyBrightness(int pct, bool persist) {
   }
 }
 
-void HaloUi::applyRingBrightness(int pct) {
+void HaloUi::applyRingBrightness(int pct, bool persist) {
   if (pct < 0) pct = 0;
   if (pct > 100) pct = 100;
-  ring().setBrightness((uint8_t)((pct * 255) / 100));
+  uint8_t level = (uint8_t)((pct * 255) / 100);
+  ring().setBrightness(level);
   if (ringBrightPct_ != nullptr) {
     char buf[8];
     snprintf(buf, sizeof(buf), "%d%%", pct);
     lv_label_set_text(ringBrightPct_, buf);
+  }
+  if (persist) {
+    Settings& cfg = settings();
+    cfg.ringBrightness = level;
+    cfg.save();
+    evlog("RING BRIGHTNESS %d%% saved", pct);
   }
 }
 
@@ -1812,7 +3100,12 @@ void HaloUi::onBrightRelease(lv_event_t* e) {
 
 void HaloUi::onRingBrightChange(lv_event_t* e) {
   lv_obj_t* slider = lv_event_get_target(e);
-  ui().applyRingBrightness((int)lv_slider_get_value(slider));
+  ui().applyRingBrightness((int)lv_slider_get_value(slider), false);
+}
+
+void HaloUi::onRingBrightRelease(lv_event_t* e) {
+  lv_obj_t* slider = lv_event_get_target(e);
+  ui().applyRingBrightness((int)lv_slider_get_value(slider), true);
 }
 
 void HaloUi::onTaFocus(lv_event_t* e) {
@@ -1899,11 +3192,15 @@ void HaloUi::refreshClock(const UiStatus& status) {
   }
   for (int i = 0; i <= kPages + 2; i++) {
     if (timeLabel_[i] == nullptr) continue;
-    lv_label_set_text(timeLabel_[i], buf);
+    // Guard the text write: an unconditional set reallocates and invalidates
+    // every page's header once a second, forcing a redraw for a changed digit.
+    if (strcmp(lv_label_get_text(timeLabel_[i]), buf) != 0) lv_label_set_text(timeLabel_[i], buf);
     lv_obj_set_style_img_recolor(wifiIcon_[i], hex(status.wifi ? kGood : kBad), 0);
-    lv_img_set_src(mqttIcon_[i], status.mqtt ? &kMqttOnIcon : &kMqttOffIcon);
+    // MQTT keeps its original glyph pair; only the disconnected one is the red
+    // tinted copy (same shape/alpha, red pixels).
+    lv_img_set_src(mqttIcon_[i], status.mqtt ? &kMqttOnIcon : &kMqttOffRedIcon);
     if (bleIcon_[i] != nullptr) {
-      lv_obj_set_style_img_recolor(bleIcon_[i], hex(status.bleProxyLive ? kBleBlue : kMuted), 0);
+      lv_obj_set_style_img_recolor(bleIcon_[i], hex(status.bleProxyLive ? kBleBlue : kBad), 0);
     }
   }
   // Keep the Wi-Fi page's selection/status in step with MQTT-side changes.
@@ -2028,18 +3325,38 @@ void HaloUi::refresh(const UiStatus& status) {
   if (r.micsPresent && r.micsReady) mics = r.micsOk ? "live" : "calibrating";
   else if (r.micsPresent) mics = "warming";
 
-  lv_label_set_text_fmt(devBody_,
-                        "Name  %s\nFirmware  " HALO_FW_VERSION
-                        "\nWi-Fi  %s\nIP  %s\nMQTT  %s\nBLE  %s\nBLE proxy  %s (%d found)\nUptime  %s\n\n"
-                        "SCD40  %s\n%s  %s\nBME280  %s\nMiCS-4514  %s",
-                        status.hostname ? status.hostname : "--", status.wifi ? "connected" : "offline",
-                        status.ip ? status.ip : "--",
-                        status.mqtt ? "connected" : (status.mqttConfigured ? "waiting" : "not set"),
-                        status.bleOn ? (status.bleAdv ? "advertising" : "on") : "off",
-                        status.bleScan ? "scanning" : "off", status.bleFound, uptime,
-                        r.scdPresent ? "ok" : "missing", r.senName[0] ? r.senName : "SEN55",
-                        r.senPresent ? "ok" : "missing",
-                        r.bmePresent ? "ok" : "missing", mics);
+  {
+    char dbuf[768];
+    int dn = 0;
+    int rssi = status.wifi ? (int)WiFi.RSSI() : 0;
+    const char* devName = settings().deviceName[0] ? settings().deviceName
+                          : (status.hostname ? status.hostname : "--");
+    lv_label_set_text(devName_, devName);
+    char wifiLine[32];
+    if (status.wifi) snprintf(wifiLine, sizeof(wifiLine), "%d dBm  ch%u", rssi, (unsigned)WiFi.channel());
+    else strlcpy(wifiLine, "offline", sizeof(wifiLine));
+    char ssidShort[18];
+    if (status.wifi) {
+      strlcpy(ssidShort, WiFi.SSID().c_str(), 15);
+    } else {
+      strlcpy(ssidShort, "--", sizeof(ssidShort));
+    }
+    char proxyLine[32];
+    snprintf(proxyLine, sizeof(proxyLine), "%s (%d)",
+             status.bleScan ? "scanning" : "off", status.bleFound);
+    dn += snprintf(dbuf + dn, sizeof(dbuf) - dn,
+                   "NETWORK\nWi-Fi  %s\nSSID   %s\nIP     %s\nMQTT   %s\nScan   %d found\n"
+                   "RADIO\nBLE    %s\nProxy  %s\n"
+                   "SYSTEM\nUptime %s\nHeap   %u KB free, %u min\n\n"
+                   "SENSORS\nSCD40 %s   %s %s\nBME280 %s   MiCS %s",
+                   wifiLine, ssidShort, status.ip ? status.ip : "--",
+                   status.mqtt ? "connected" : (status.mqttConfigured ? "waiting" : "not set"), wifiNetCount_,
+                   status.bleOn ? (status.bleAdv ? "advertising" : "on") : "off", proxyLine, uptime,
+                   (unsigned)(ESP.getFreeHeap() / 1024), (unsigned)(ESP.getMinFreeHeap() / 1024),
+                   r.scdPresent ? "ok" : "missing", r.senName[0] ? r.senName : "SEN55",
+                   r.senPresent ? "ok" : "missing", r.bmePresent ? "ok" : "missing", mics);
+    lv_label_set_text(devBody_, dbuf);
+  }
   if (ringBtnLabel_ != nullptr) {
     bool on = ring().power();
     lv_label_set_text(ringBtnLabel_, on ? "ON" : "OFF");
@@ -2111,6 +3428,18 @@ void HaloUi::watchTap(lv_obj_t* obj, int id) {
   lv_obj_add_event_cb(obj, HaloUi::onTileTap, LV_EVENT_LONG_PRESSED, (void*)(intptr_t)id);
   uint32_t count = lv_obj_get_child_cnt(obj);
   for (uint32_t i = 0; i < count; i++) lv_obj_clear_flag(lv_obj_get_child(obj, i), LV_OBJ_FLAG_CLICKABLE);
+}
+
+void HaloUi::watchTrend(lv_obj_t* obj, int metric) {
+  lv_obj_add_flag(obj, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_add_event_cb(obj, HaloUi::onTrendTap, LV_EVENT_CLICKED, (void*)(intptr_t)metric);
+  uint32_t count = lv_obj_get_child_cnt(obj);
+  for (uint32_t i = 0; i < count; i++) lv_obj_clear_flag(lv_obj_get_child(obj, i), LV_OBJ_FLAG_CLICKABLE);
+}
+
+void HaloUi::onTrendTap(lv_event_t* e) {
+  if (touchDragged()) return;
+  ui().openTrend((int)(intptr_t)lv_event_get_user_data(e));
 }
 
 void HaloUi::onTileTap(lv_event_t* e) {
@@ -2296,7 +3625,15 @@ void HaloUi::loop(const UiStatus& status) {
   auto overlayVisible = [](lv_obj_t* o) {
     return o != nullptr && !lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN);
   };
-  if (overlayVisible(reportOverlay_)) {
+  if (overlayVisible(infoOverlay_)) {
+    if (swipe != 0) { evlog("INFO swipe-out %d", swipe); hideInfo(); }
+  } else if (overlayVisible(stockOverlay_)) {
+    if (swipe != 0) { evlog("STOCK swipe-out %d", swipe); hideStockDetail(); }
+  } else if (overlayVisible(trendOverlay_)) {
+    if (swipe != 0) { evlog("TREND swipe-out %d", swipe); hideTrend(); }
+  } else if (overlayVisible(newsOverlay_)) {
+    if (swipe != 0) { evlog("NEWS swipe-out %d", swipe); hideNewsDetail(); }
+  } else if (overlayVisible(reportOverlay_)) {
     if (swipe != 0) { evlog("REPORT swipe-out %d", swipe); hideReport(); }
   } else if (overlayVisible(detailOverlay_)) {
     if (swipe != 0) { evlog("DETAIL swipe-out %d", swipe); hideWeatherDetail(); }
@@ -2329,6 +3666,164 @@ void HaloUi::loop(const UiStatus& status) {
   const Settings& cfg = settings();
   uint32_t quiet = touchLastActivityMs();
   uint32_t intervalMs = (uint32_t)cfg.pageIntervalS * 1000UL;
+  // Wi-Fi scanner: async scan triggered on entering the page (and every 25 s
+  // while untouched), results cached and auto-paged 10 per screen at 5 s.
+  if (wifiScanPending_) {
+    int res = WiFi.scanComplete();
+    if (res >= 0) {
+      int n = res < kWifiMax ? res : kWifiMax;
+      // Carry each BSSID's first-seen time across rescans.
+      struct Old { char bssid[18]; uint32_t first; uint8_t histCount; uint8_t histHead; int8_t rssiHist[24]; };
+      static Old* old = nullptr;
+      if (old == nullptr) old = static_cast<Old*>(heap_caps_calloc(48, sizeof(Old), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+      int oldN = old ? (wifiNetCount_ < 48 ? wifiNetCount_ : 48) : 0;
+      for (int i = 0; i < oldN; i++) {
+        strlcpy(old[i].bssid, wifiNets_[i].bssid, sizeof(old[i].bssid));
+        old[i].first = wifiNets_[i].firstEpoch;
+        old[i].histCount = wifiNets_[i].histCount;
+        old[i].histHead = wifiNets_[i].histHead;
+        memcpy(old[i].rssiHist, wifiNets_[i].rssiHist, sizeof(old[i].rssiHist));
+      }
+      uint32_t nowEp = (uint32_t)time(nullptr);
+      wifiNetCount_ = 0;
+      for (int i = 0; i < n; i++) {
+        String ssid = WiFi.SSID(i);
+        WifiNet& w = wifiNets_[wifiNetCount_];
+        w.ssid[0] = 0;
+        w.hidden = true;
+        size_t sl = strnlen(ssid.c_str(), sizeof(w.ssid) - 1);
+        bool pr = sl > 0;
+        for (size_t k = 0; k < sl; k++) {
+          unsigned char ch = (unsigned char)ssid[k];
+          if (ch < 0x20 || ch > 0x7E) { pr = false; break; }
+        }
+        if (pr) {
+          memcpy(w.ssid, ssid.c_str(), sl);
+          w.ssid[sl] = 0;
+          w.hidden = false;
+        }
+        strlcpy(w.bssid, WiFi.BSSIDstr(i).c_str(), sizeof(w.bssid));
+        w.rssi = WiFi.RSSI(i);
+        w.ch = (uint8_t)WiFi.channel(i);
+        w.enc = (uint8_t)WiFi.encryptionType(i);
+        w.firstEpoch = nowEp;
+        w.histCount = 0;
+        w.histHead = 0;
+        bool restored = false;
+        for (int k = 0; k < oldN; k++) {
+          if (strcmp(old[k].bssid, w.bssid) == 0) {
+            if (old[k].first > 0) w.firstEpoch = old[k].first;
+            w.histCount = old[k].histCount;
+            w.histHead = old[k].histHead;
+            memcpy(w.rssiHist, old[k].rssiHist, sizeof(w.rssiHist));
+            restored = true;
+            break;
+          }
+        }
+        if (!restored) {
+          for (int k = 0; k < wifiSavedCount_; k++) {
+            if (strcmp(wifiSaved_[k].bssid, w.bssid) == 0) {
+              if (wifiSaved_[k].firstEpoch > 0) w.firstEpoch = wifiSaved_[k].firstEpoch;
+              w.histCount = wifiSaved_[k].count;
+              w.histHead = wifiSaved_[k].head;
+              memcpy(w.rssiHist, wifiSaved_[k].rssi, sizeof(w.rssiHist));
+              break;
+            }
+          }
+        }
+        int rs = w.rssi;
+        if (rs < -128) rs = -128;
+        if (rs > 127) rs = 127;
+        w.rssiHist[w.histHead] = (int8_t)rs;
+        w.histHead = (uint8_t)((w.histHead + 1) % 24);
+        if (w.histCount < 24) w.histCount++;
+        wifiNetCount_++;
+      }
+      // sort strongest first
+      for (int i = 1; i < wifiNetCount_; i++) {
+        WifiNet key = wifiNets_[i];
+        int j = i - 1;
+        while (j >= 0 && wifiNets_[j].rssi < key.rssi) {
+          wifiNets_[j + 1] = wifiNets_[j];
+          j--;
+        }
+        wifiNets_[j + 1] = key;
+      }
+      WiFi.scanDelete();
+      wifiScanPending_ = false;
+      if (page_ == kWiFiPage) refreshWifiPage();
+      publishWifiScan();
+      evlog("WIFI scan %d networks", wifiNetCount_);
+    } else if (res == WIFI_SCAN_FAILED) {
+      wifiScanPending_ = false;
+      WiFi.scanDelete();
+    }
+  }
+  if (page_ == kWiFiPage) {
+    if (wifiLastPage_ != kWiFiPage) {
+      wifiLastPage_ = kWiFiPage;
+      wifiPage_ = 0;
+      wifiPageAtMs_ = now;
+      refreshWifiPage();
+      if (!wifiScanPending_) {
+        WiFi.scanNetworks(true, true);
+        wifiScanPending_ = true;
+        wifiScanAtMs_ = now;
+        refreshWifiPage();
+      }
+    } else {
+      int pages = wifiNetCount_ > 0 ? (wifiNetCount_ + kWifiRows - 1) / kWifiRows : 1;
+      if ((now - wifiScanAtMs_) >= 25000 && (now - quiet) >= 5000 && !wifiScanPending_) {
+        WiFi.scanNetworks(true, true);
+        wifiScanPending_ = true;
+        wifiScanAtMs_ = now;
+        refreshWifiPage();
+      }
+      if (pages > 1 && (now - wifiPageAtMs_) >= 10000 && (now - quiet) >= 10000) {
+        wifiPage_ = (wifiPage_ + 1) % pages;
+        wifiPageAtMs_ = now;
+        evlog("WIFI list page %d/%d", wifiPage_ + 1, pages);
+        refreshWifiPage();
+      }
+    }
+  } else {
+    wifiLastPage_ = -1;
+  }
+  if (!wifiHistLoaded_ && time(nullptr) >= 1700000000) loadWifiHist();
+  if (lastWifiSaveMs_ == 0) lastWifiSaveMs_ = now - 540000UL;  // first save ~1 min after boot
+  if (wifiHistLoaded_ && wifiNetCount_ > 0 && (now - lastWifiSaveMs_) >= 600000UL) {
+    lastWifiSaveMs_ = now;
+    saveWifiHist();
+  }
+  // Low-frequency background scan: keeps the device status page and the HA
+  // sensor fresh without needing the Wi-Fi tab open (every 5 min, idle only).
+  if (!wifiScanPending_ && status.wifi && (wifiScanAtMs_ == 0 || (now - wifiScanAtMs_) >= 300000UL) && (now - quiet) >= 5000UL) {
+    WiFi.scanNetworks(true, true);
+    wifiScanPending_ = true;
+    wifiScanAtMs_ = now;
+    if (page_ == kWiFiPage) refreshWifiPage();
+  }
+  // Bluetooth list auto-pages through the up-to-32 devices: 10 per screen,
+  // advancing every 5 s while the page is left untouched; any touch freezes it.
+  if (page_ == kBlePage) {
+    if (bleLastPage_ != kBlePage) {
+      bleLastPage_ = kBlePage;
+      blePage_ = 0;
+      blePageAtMs_ = now;
+      refreshBle();
+    } else {
+      int count = ble().discoveredCount();
+      int pages = count > 0 ? (count + kBleRows - 1) / kBleRows : 1;
+      if (pages > 1 && (now - blePageAtMs_) >= 10000 && (now - quiet) >= 10000) {
+        blePage_ = (blePage_ + 1) % pages;
+        blePageAtMs_ = now;
+        evlog("BLE list page %d/%d", blePage_ + 1, pages);
+        refreshBle();
+      }
+    }
+  } else {
+    bleLastPage_ = -1;
+  }
   if (alertLocked_ && alertOnScreen_) {
     // Hold the current page; the alert overlay covers it anyway.
   } else if (!cfg.pageRotation || cfg.pageIntervalS == 0) {

@@ -8,6 +8,7 @@
 #include <string.h>
 
 #include "settings.h"
+#include "touch_in.h"
 #include "sun_icons.h"
 
 namespace {
@@ -151,23 +152,17 @@ void placeName(const char* zone, char* out, size_t n) {
 WeatherPage* WeatherPage::self_ = nullptr;
 
 void WeatherPage::tapDay(int day) {
-  // Double tap opens the day detail; a single tap is ignored (accidental).
-  uint32_t now = millis();
-  if (lastTapDay_ == day && lastTapMs_ != 0 && now - lastTapMs_ < 700) {
-    lastTapMs_ = 0;
-    lastTapDay_ = -1;
-    openDay(day);
-  } else {
-    lastTapMs_ = now;
-    lastTapDay_ = day;
-  }
+  // Single tap opens the day detail, like every other subpage.
+  openDay(day);
 }
 
 void WeatherPage::onHeroTap(lv_event_t* e) {
+  if (touchDragged()) return;
   if (self_ != nullptr) self_->tapDay(0);
 }
 
 void WeatherPage::onRowTap(lv_event_t* e) {
+  if (touchDragged()) return;
   if (self_ != nullptr) self_->tapDay((int)(intptr_t)lv_event_get_user_data(e));
 }
 
@@ -181,7 +176,7 @@ void WeatherPage::onRowLong(lv_event_t* e) {
 
 void WeatherPage::build(lv_obj_t* tile) {
   self_ = this;
-  hero_ = card(tile, LV_PCT(100), 190, 18, 8);
+  hero_ = card(tile, LV_PCT(100), 196, 18, 8);
   lv_obj_set_flex_flow(hero_, LV_FLEX_FLOW_COLUMN);
   lv_obj_set_flex_align(hero_, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
   lv_obj_set_style_pad_row(hero_, 0, 0);
@@ -193,7 +188,7 @@ void WeatherPage::build(lv_obj_t* tile) {
 
   place_ = label(hero_, "WEATHER", &lv_font_montserrat_12, 0xC9D6EA);
   lv_obj_set_style_text_letter_space(place_, 1, 0);
-  icon_.create(hero_, 88);
+  icon_.create(hero_, 80);
   lv_obj_set_style_pad_top(icon_.obj(), 0, 0);
   temp_ = label(hero_, "--", &lv_font_montserrat_48, kText);
   lv_obj_add_flag(temp_, LV_OBJ_FLAG_CLICKABLE);
@@ -201,8 +196,7 @@ void WeatherPage::build(lv_obj_t* tile) {
   // Long press is the reliable gesture (works where double-tap doesn't).
   lv_obj_add_flag(hero_, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_add_flag(temp_, LV_OBJ_FLAG_CLICKABLE);
-  lv_obj_add_event_cb(hero_, WeatherPage::onHeroLong, LV_EVENT_LONG_PRESSED, nullptr);
-  lv_obj_add_event_cb(temp_, WeatherPage::onHeroLong, LV_EVENT_LONG_PRESSED, nullptr);
+  lv_obj_add_event_cb(hero_, WeatherPage::onHeroTap, LV_EVENT_CLICKED, nullptr);
   cond_ = label(hero_, "", &lv_font_montserrat_14, kText);
   hiLo_ = label(hero_, "", &lv_font_montserrat_12, 0xC9D6EA);
   msg_ = label(hero_, "", &lv_font_montserrat_14, kText);
@@ -257,7 +251,6 @@ void WeatherPage::build(lv_obj_t* tile) {
     r.box = plain(forecast_, 148, 44);
     lv_obj_add_flag(r.box, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(r.box, WeatherPage::onRowTap, LV_EVENT_CLICKED, (void*)(intptr_t)(i + 1));
-    lv_obj_add_event_cb(r.box, WeatherPage::onRowLong, LV_EVENT_LONG_PRESSED, (void*)(intptr_t)(i + 1));
     lv_obj_set_pos(r.box, 0, 18 + i * 44);
     r.day = label(r.box, "---", &lv_font_montserrat_14, kText);
     lv_obj_set_pos(r.day, 2, 5);
@@ -460,24 +453,28 @@ void WeatherPage::refresh(uint8_t tempUnit, bool clock24h, const char* ip) {
 void WeatherPage::buildDetailOverlay(lv_obj_t* tile) {
   lv_obj_set_flex_align(tile, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 
-  lv_obj_t* summary = card(tile, LV_PCT(100), 150, 16, 10);
+  lv_obj_t* summary = card(tile, LV_PCT(100), 156, 16, 10);
   lv_obj_set_flex_flow(summary, LV_FLEX_FLOW_COLUMN);
   lv_obj_set_flex_align(summary, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
   lv_obj_set_style_pad_row(summary, 4, 0);
   dTitle_ = label(summary, "TODAY", &lv_font_montserrat_18, kText);
 
-  lv_obj_t* mid = plain(summary, LV_PCT(100), 64);
+  lv_obj_t* mid = plain(summary, LV_PCT(100), 70);
   lv_obj_set_flex_flow(mid, LV_FLEX_FLOW_ROW);
   lv_obj_set_flex_align(mid, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
   lv_obj_set_style_pad_column(mid, 8, 0);
   dIcon_.create(mid, 56);
-  lv_obj_t* metaCol = plain(mid, LV_SIZE_CONTENT, 64);
-  lv_obj_set_width(metaCol, LV_SIZE_CONTENT);
+  lv_obj_t* metaCol = plain(mid, 0, 70);
+  lv_obj_set_flex_grow(metaCol, 1);
   lv_obj_set_flex_flow(metaCol, LV_FLEX_FLOW_COLUMN);
   lv_obj_set_flex_align(metaCol, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER);
   lv_obj_set_style_pad_row(metaCol, 2, 0);
-  dCond_ = label(metaCol, "", &lv_font_montserrat_18, kText);
+  dCond_ = label(metaCol, "", &lv_font_montserrat_14, kText);
+  lv_label_set_long_mode(dCond_, LV_LABEL_LONG_WRAP);
+  lv_obj_set_width(dCond_, lv_pct(100));
   dMeta_ = label(metaCol, "", &lv_font_montserrat_12, 0xC9D6EA);
+  lv_label_set_long_mode(dMeta_, LV_LABEL_LONG_WRAP);
+  lv_obj_set_width(dMeta_, lv_pct(100));
   dSun_ = label(summary, "", &lv_font_montserrat_12, kMuted);
   lv_obj_set_style_text_align(dSun_, LV_TEXT_ALIGN_CENTER, 0);
   lv_obj_set_width(dSun_, LV_PCT(100));

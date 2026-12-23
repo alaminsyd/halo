@@ -47,6 +47,20 @@ class HaloUi {
   void buildDetailOverlay();
   void hideWeatherDetail();
   void buildReportOverlay();
+  void buildNewsOverlay();
+  void buildTrendOverlay();
+  void buildStockOverlay();
+  void buildInfoOverlay();
+  void openBleDetail(int row);
+  void openWifiDetail(int row);
+  void hideInfo();
+  void openStockDetail(int slot);
+  void hideStockDetail();
+  void openTrend(int metric);
+  void hideTrend();
+  void watchTrend(lv_obj_t* obj, int metric);
+  void openNewsDetail(int idx);
+  void hideNewsDetail();
   void hideReport();
   void openWeatherReport(int day);
   void openWeatherDetail(int day);
@@ -54,6 +68,9 @@ class HaloUi {
   void buildGases(lv_obj_t* tile);
   void buildDevice(lv_obj_t* tile);
   void buildBle(lv_obj_t* tile);
+  void buildWifi(lv_obj_t* tile);
+  void refreshWifiPage();
+  void publishWifiScan();
   void refreshBle();
   void buildSettings(lv_obj_t* tile);
   void buildSettings2(lv_obj_t* tile);
@@ -81,12 +98,19 @@ class HaloUi {
   void setLocationFromDevice();
   void toggleRing();
   void applyBrightness(int pct, bool persist);
-  void applyRingBrightness(int pct);
+  void applyRingBrightness(int pct, bool persist);
+  static void pageSlideExec(void* var, int32_t v);
+  static void pageSlideDone(lv_anim_t* a);
+  void finishPageSlide();
   static void onUnitTap(lv_event_t* e);
   static void onRingTap(lv_event_t* e);
+  static void onTrendTap(lv_event_t* e);
+  static void onBleRowTap(lv_event_t* e);
+  static void onWifiRowTap(lv_event_t* e);
   static void onBrightChange(lv_event_t* e);
   static void onBrightRelease(lv_event_t* e);
   static void onRingBrightChange(lv_event_t* e);
+  static void onRingBrightRelease(lv_event_t* e);
   static void onTaFocus(lv_event_t* e);
   static void onKbReady(lv_event_t* e);
   static void onWifiModeTap(lv_event_t* e);
@@ -112,20 +136,21 @@ class HaloUi {
   UiStatus lastStatus_{};
   bool haveStatus_ = false;
   // Page order, left to right. Air stays the home page.
-  static constexpr int kPages = 11;
-  static constexpr int kNewsPage = 0;
-  static constexpr int kQuotePage = 1;
-  static constexpr int kStockPage = 2;
-  static constexpr int kWeatherPage = 3;
+  static constexpr int kPages = 12;
+  static constexpr int kWeatherPage = 0;
+  static constexpr int kStockPage = 1;
+  static constexpr int kNewsPage = 2;
+  static constexpr int kQuotePage = 3;
   static constexpr int kAirPage = 4;
   static constexpr int kGasPage = 5;
   static constexpr int kDevicePage = 6;
   static constexpr int kBlePage = 7;
-  static constexpr int kSettingsPage = 8;
-  static constexpr int kSettings2Page = 9;
-  static constexpr int kSettings5Page = 10;
-  static constexpr int kOverlaySlot = 11;  // detail overlay header icons
-  static constexpr int kReportSlot = 12;   // written-report overlay header icons
+  static constexpr int kWiFiPage = 8;
+  static constexpr int kSettingsPage = 9;
+  static constexpr int kSettings2Page = 10;
+  static constexpr int kSettings5Page = 11;
+  static constexpr int kOverlaySlot = 12;  // detail overlay header icons
+  static constexpr int kReportSlot = 13;   // written-report overlay header icons
   lv_obj_t* tiles_[kPages] = {};
   lv_obj_t* dots_[kPages] = {};
   StockPage stockPage_;
@@ -134,6 +159,8 @@ class HaloUi {
   NewsPage newsPage_;
   uint32_t biasOpenMs_ = 0;
   int page_ = kAirPage;
+  bool pageAnimating_ = false;
+  static constexpr uint32_t kPageSlideMs = 140;
   uint32_t lastClockMs_ = 0;
   uint32_t lastReadingMs_ = 0;
   uint32_t lastAutoMs_ = 0;
@@ -148,6 +175,48 @@ class HaloUi {
   lv_obj_t* bleIcon_[kPages + 3] = {};
   lv_obj_t* detailOverlay_ = nullptr;
   lv_obj_t* reportOverlay_ = nullptr;
+  lv_obj_t* newsOverlay_ = nullptr;
+  lv_obj_t* newsTitle_ = nullptr;
+  lv_obj_t* newsMeta_ = nullptr;
+  lv_obj_t* newsBody_ = nullptr;
+  lv_obj_t* trendOverlay_ = nullptr;
+  lv_obj_t* trendTitle_ = nullptr;
+  lv_obj_t* trendVal_ = nullptr;
+  lv_obj_t* trendStats_ = nullptr;
+  lv_obj_t* trendChart_ = nullptr;
+  lv_chart_series_t* trendSer_ = nullptr;
+  lv_obj_t* trendAbout_ = nullptr;
+  lv_obj_t* trendRange_ = nullptr;
+  lv_obj_t* trendVerdict_ = nullptr;
+  lv_obj_t* trendSnap_ = nullptr;
+  lv_obj_t* trendZoneL_ = nullptr;
+  lv_obj_t* trendZoneG_ = nullptr;
+  lv_obj_t* trendZoneR_ = nullptr;
+  lv_obj_t* trendMarker_ = nullptr;
+  lv_obj_t* stockOverlay_ = nullptr;
+  lv_obj_t* stockTitle_ = nullptr;
+  lv_obj_t* stockSub_ = nullptr;
+  lv_obj_t* stockPrice_ = nullptr;
+  lv_obj_t* stockChg_ = nullptr;
+  lv_obj_t* stockChart_ = nullptr;
+  lv_chart_series_t* stockChartSer_ = nullptr;
+  lv_obj_t* stockStatLbl_[12] = {};
+  lv_obj_t* stockStatVal_[12] = {};
+  lv_obj_t* stockBarFill_ = nullptr;
+  lv_obj_t* stockMarker_ = nullptr;
+  lv_obj_t* stockRangeTxt_ = nullptr;
+  lv_obj_t* stockFoot_ = nullptr;
+  lv_obj_t* infoOverlay_ = nullptr;
+  lv_obj_t* infoTitle_ = nullptr;
+  lv_obj_t* infoSub_ = nullptr;
+  lv_obj_t* infoRssi_ = nullptr;
+  lv_obj_t* infoUnit_ = nullptr;
+  lv_obj_t* infoQual_ = nullptr;
+  lv_obj_t* infoBody_ = nullptr;
+  lv_obj_t* infoRaw_ = nullptr;
+  lv_obj_t* infoChartLbl_ = nullptr;
+  lv_obj_t* infoChart_ = nullptr;
+  lv_chart_series_t* infoChartSer_ = nullptr;
 
   lv_obj_t* aqiValue_ = nullptr;
   lv_obj_t* aqiCat_ = nullptr;
@@ -169,6 +238,7 @@ class HaloUi {
   lv_obj_t* vocTag_ = nullptr;
   lv_obj_t* gasValue_[7] = {};
   lv_obj_t* gasPip_[7] = {};
+  lv_obj_t* devName_ = nullptr;
   lv_obj_t* devBody_ = nullptr;
   lv_obj_t* unitBtn_[2] = {};  // [0] = F, [1] = C
   lv_obj_t* ringBtn_ = nullptr;
@@ -183,7 +253,37 @@ class HaloUi {
   struct BleRow { lv_obj_t* box = nullptr; lv_obj_t* name = nullptr; lv_obj_t* mac = nullptr; lv_obj_t* rssi = nullptr; };
   static constexpr int kBleRows = 10;
   BleRow bleRows_[kBleRows];
+  int blePage_ = 0;
+  int bleLastPage_ = -1;
+  uint32_t blePageAtMs_ = 0;
+  // Wi-Fi scanner page
+  static constexpr int kWifiRows = 10;
+  static constexpr int kWifiMax = 48;
+  struct WifiNet { char ssid[33]; char bssid[18]; int rssi; uint8_t ch; uint8_t enc; bool hidden; uint32_t firstEpoch;
+                   uint8_t histCount; uint8_t histHead; int8_t rssiHist[24]; };
+  WifiNet* wifiNets_ = nullptr;  // PSRAM array (moved out of internal .bss)
+  int wifiNetCount_ = 0;
+  BleRow wifiRows_[kWifiRows];
+  char bleRowMac_[kBleRows][18] = {};
+  int wifiRowIdx_[kWifiRows] = {};
+  lv_obj_t* wifiStatus_ = nullptr;
+  lv_obj_t* wifiPageLbl_ = nullptr;
+  lv_obj_t* wifiEmpty_ = nullptr;
+  int wifiPage_ = 0;
+  int wifiLastPage_ = -1;
+  uint32_t wifiPageAtMs_ = 0;
+  uint32_t wifiScanAtMs_ = 0;
+  bool wifiScanPending_ = false;
+  struct WifiSaved { char bssid[18]; uint32_t firstEpoch; uint8_t count; uint8_t head; int8_t rssi[24]; };
+  WifiSaved* wifiSaved_ = nullptr;  // PSRAM array
+  int wifiSavedCount_ = 0;
+  bool wifiHistLoaded_ = false;
+  uint32_t lastWifiSaveMs_ = 0;
+  uint8_t wifiHistBank_ = 1;
+  void loadWifiHist();
+  void saveWifiHist();
   lv_obj_t* bleStatus_ = nullptr;
+  lv_obj_t* blePageLbl_ = nullptr;
   lv_obj_t* bleEmpty_ = nullptr;
   lv_obj_t* connSsid_ = nullptr;
   lv_obj_t* connIp_ = nullptr;

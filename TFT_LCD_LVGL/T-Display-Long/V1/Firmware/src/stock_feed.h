@@ -17,6 +17,10 @@ struct StockQuote {
   float chg;
   int8_t spark[24];
   uint8_t pts;
+  float open, high, low, prevClose, yrHigh, yrLow;
+  float pe, eps, divYield, beta;
+  uint32_t volume, avgVol;
+  char mktCap[12];
 };
 
 struct StockSnapshot {
@@ -27,6 +31,8 @@ struct StockSnapshot {
   float idxChg;
   int8_t idxSpark[24];
   uint8_t idxPts;
+  float idxOpen, idxHigh, idxLow, idxPrevClose, idxYrHigh, idxYrLow;
+  uint32_t idxVolume;
   uint8_t count;
   StockQuote items[4];
   uint32_t rev;

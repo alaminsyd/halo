@@ -35,6 +35,7 @@ void Settings::defaults() {
   co2Asc = false;
   startupBlink = true;
   ringOn = false;
+  ringBrightness = 255;
   batteryFitted = false;
   backlight = 255;
   historyEnabled = true;
@@ -110,6 +111,7 @@ void Settings::load() {
   co2Asc = g_prefs.getBool("asc", co2Asc);
   startupBlink = g_prefs.getBool("blink", startupBlink);
   ringOn = g_prefs.getBool("ring", ringOn);
+  ringBrightness = g_prefs.getUChar("rbright", ringBrightness);
   batteryFitted = g_prefs.getBool("bat", batteryFitted);
   backlight = g_prefs.getUChar("bl", backlight);
   historyEnabled = g_prefs.getBool("hist", historyEnabled);
@@ -193,6 +195,7 @@ void Settings::save() const {
   g_prefs.putBool("asc", co2Asc);
   g_prefs.putBool("blink", startupBlink);
   g_prefs.putBool("ring", ringOn);
+  g_prefs.putUChar("rbright", ringBrightness);
   g_prefs.putBool("bat", batteryFitted);
   g_prefs.putUChar("bl", backlight);
   g_prefs.putBool("hist", historyEnabled);

@@ -26,6 +26,7 @@ class NewsPage {
  public:
   void build(lv_obj_t* tile);
   void refresh();
+  void setOpenDetailCallback(void (*cb)(int idx));
 
  private:
   struct Row {
@@ -39,4 +40,5 @@ class NewsPage {
 
   bool built_ = false;
   uint32_t shownVersion_ = 0xFFFFFFFF;
+  static void onRowTap(lv_event_t* e);
 };

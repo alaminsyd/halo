@@ -10,7 +10,7 @@
 // independent of Home Assistant: ABC search + Google News World RSS
 // merged into one top-6 list, ZenQuotes for the quote. Fetched on a
 // task so the UI loop never blocks on TLS.
-constexpr int kTopNews = 6;
+constexpr int kTopNews = 5;
 
 struct NewsItem {
   char title[120] = "";

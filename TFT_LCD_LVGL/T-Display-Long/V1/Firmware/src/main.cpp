@@ -1,6 +1,7 @@
 #include <Arduino.h>
 #include <WiFi.h>
 #include <esp_heap_caps.h>
+#include <time.h>
 
 #include "aqi.h"
 #include "backlight.h"
@@ -15,6 +16,7 @@
 #include "pmu.h"
 #include "ring_light.h"
 #include "sensor_hub.h"
+#include "trend_history.h"
 #include "settings.h"
 #include "touch_in.h"
 #include "weather_service.h"
@@ -73,9 +75,16 @@ void setup() {
 
   settings().load();
   backlight().begin();
+  // A screen left at 0 (off) must not boot dark after a restart/power cycle:
+  // bring it up at the 15% night floor. Any non-zero saved value is kept.
+  if (settings().backlight == 0) {
+    settings().backlight = 38;
+    settings().save();
+  }
   backlight().setLevel(settings().backlight);
   ring().begin();
   ring().setPower(settings().ringOn);
+  if (settings().ringBrightness) ring().setBrightness(settings().ringBrightness);
   displayBegin();
   touchBegin();
   pmuBegin();
@@ -106,6 +115,7 @@ void loop() {
   ring().markStage(1, micros() - mark);
   mark = micros();
   sensors().poll(network().mqttConnected());
+  trend().sample(sensors().latest(), (uint32_t)time(nullptr));
   noteStage("sensor", mark);
   ring().markStage(2, micros() - mark);
   ring().loop(settings().startupBlink, network().mqttConnected(), network().wifiConnected());

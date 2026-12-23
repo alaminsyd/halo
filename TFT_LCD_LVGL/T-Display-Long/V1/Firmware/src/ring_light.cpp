@@ -136,6 +136,7 @@ void RingLight::setAlert(bool on, uint8_t r, uint8_t g, uint8_t b) {
 }
 
 void RingLight::setEffect(const char* name) {
+  if (alertOn_) return;  // an active alert owns the ring until it is released
   effect_ = RingEffect::None;
   if (name == nullptr || strcmp(name, "None") == 0) effect_ = RingEffect::None;
   else if (strcmp(name, "Pulse") == 0) effect_ = RingEffect::Pulse;
@@ -359,7 +360,6 @@ void RingLight::pump() {
       red_ = 255;
       green_ = 255;
       blue_ = 255;
-      brightness_ = 0;
       effect_ = RingEffect::None;
       dirty_ = true;
     }

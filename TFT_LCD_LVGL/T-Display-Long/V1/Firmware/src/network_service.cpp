@@ -897,6 +897,40 @@ void NetworkService::publishDiscovery() {
     displayPump();
   }
 
+  {
+    // Effect is a select, not a light effect attribute: HA's light effect
+    // selector is part of light.turn_on and would switch the ring on when the
+    // user only wanted to change the effect. This sends {"effect":"..."} only.
+    JsonDocument doc;
+    doc["name"] = "Ring Effect";
+    char uid[48];
+    snprintf(uid, sizeof(uid), "%s_ring_effect", deviceId_);
+    doc["unique_id"] = uid;
+    char state[80];
+    char cmd[80];
+    snprintf(state, sizeof(state), "%s/ring", root_);
+    snprintf(cmd, sizeof(cmd), "%s/cmd/ring", root_);
+    doc["state_topic"] = state;
+    doc["value_template"] = "{{ value_json.effect }}";
+    doc["command_topic"] = cmd;
+    doc["command_template"] = "{\"effect\":\"{{ value }}\"}";
+    JsonArray opts = doc["options"].to<JsonArray>();
+    opts.add("None");
+    opts.add("Pulse");
+    opts.add("Rainbow");
+    opts.add("Scan");
+    opts.add("Twinkle");
+    opts.add("Color Wipe");
+    doc["availability_topic"] = statusTopic_;
+    addDevice(doc);
+    char body[1400];
+    size_t n = serializeJson(doc, body, sizeof(body));
+    char config[96];
+    snprintf(config, sizeof(config), "homeassistant/select/%s/ring_effect/config", deviceId_);
+    if (n > 0 && n < sizeof(body)) mqtt_.publish(config, body, true);
+    displayPump();
+  }
+
   auto button = [&](const char* key, const char* name) {
     JsonDocument doc;
     doc["name"] = name;
@@ -948,6 +982,32 @@ void NetworkService::publishDiscovery() {
   }
 
   {
+    // WiFi scan summary (populated while the Wi-Fi page is open): state = count,
+    // attributes carry the strongest networks (ssid/bssid/rssi/ch/enc).
+    JsonDocument doc;
+    doc["name"] = "WiFi Networks";
+    char uid[48];
+    snprintf(uid, sizeof(uid), "%s_wifi_networks", deviceId_);
+    doc["unique_id"] = uid;
+    char state[80];
+    snprintf(state, sizeof(state), "%s/wifi_scan", root_);
+    doc["state_topic"] = state;
+    doc["value_template"] = "{{ value_json.n }}";
+    doc["json_attributes_topic"] = state;
+    doc["unit_of_measurement"] = "networks";
+    doc["icon"] = "mdi:wifi-scan";
+    doc["availability_topic"] = statusTopic_;
+    doc["payload_available"] = "online";
+    doc["payload_not_available"] = "offline";
+    addDevice(doc);
+    char config[96];
+    snprintf(config, sizeof(config), "homeassistant/sensor/%s/wifi_networks/config", deviceId_);
+    char body[1200];
+    size_t n = serializeJson(doc, body, sizeof(body));
+    if (n > 0 && n < sizeof(body)) mqtt_.publish(config, body, true);
+    displayPump();
+  }
+  {
     JsonDocument doc;
     doc["name"] = "Halo";
     char uid[48];
@@ -955,16 +1015,8 @@ void NetworkService::publishDiscovery() {
     doc["unique_id"] = uid;
     doc["schema"] = "json";
     doc["brightness"] = true;
-    doc["effect"] = true;
     JsonArray modes = doc["supported_color_modes"].to<JsonArray>();
     modes.add("rgb");
-    JsonArray effects = doc["effect_list"].to<JsonArray>();
-    effects.add("None");
-    effects.add("Pulse");
-    effects.add("Rainbow");
-    effects.add("Scan");
-    effects.add("Twinkle");
-    effects.add("Color Wipe");
     char state[64];
     char cmd[64];
     snprintf(state, sizeof(state), "%s/ring", root_);
@@ -1052,7 +1104,6 @@ void NetworkService::publishStates(bool force) {
       sentOk[i] = ok;
       sentValue[i] = number;
     }
-    displayPump();
   }
   snprintf(topic, sizeof(topic), "%s/text/voc_quality", root_);
   mqtt_.publish(topic, r.senOk ? r.vocQuality : "None", true);
@@ -1351,6 +1402,7 @@ void NetworkService::handleCmd(const char* cmd, const char* body) {
     Settings& rcfg = settings();
     auto persistRing = [&]() {
       rcfg.ringOn = ring().power();
+      rcfg.ringBrightness = ring().brightness();
       rcfg.save();
     };
     if (body[0] != '{') {
@@ -1641,6 +1693,8 @@ void NetworkService::handleRing() {
     if (bright < 1) bright = 1;
     if (bright > 255) bright = 255;
     ring().setBrightness((uint8_t)bright);
+    settings().ringBrightness = (uint8_t)bright;
+    settings().save();
   }
   if (server_.hasArg("mode") && server_.arg("mode") == "off") {
     ring().setPower(false);

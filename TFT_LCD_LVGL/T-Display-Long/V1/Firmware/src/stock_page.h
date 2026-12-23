@@ -11,6 +11,8 @@ class StockPage {
  public:
   void build(lv_obj_t* tile);
   void refresh();
+  // slot 0 = index card, 1..4 = stock cards; tapping a card opens the detail overlay.
+  void setOpenDetailCallback(void (*cb)(int slot));
 
  private:
   struct Card {
@@ -38,4 +40,5 @@ class StockPage {
   lv_obj_t* foot_ = nullptr;
   uint32_t seenRev_ = 0;
   bool built_ = false;
+  static void onCardTap(lv_event_t* e);
 };

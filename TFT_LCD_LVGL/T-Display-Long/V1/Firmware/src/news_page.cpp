@@ -5,6 +5,7 @@
 #include <string.h>
 
 namespace {
+void (*g_openNews)(int idx) = nullptr;
 constexpr uint32_t kCard = 0x141820;
 constexpr uint32_t kText = 0xF4F7FB;
 constexpr uint32_t kMuted = 0x93A0B5;
@@ -104,16 +105,16 @@ void NewsPage::build(lv_obj_t* tile) {
   lv_obj_clear_flag(gap, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
   for (int i = 0; i < kTopNews; i++) {
     Row& r = rows_[i];
-    r.box = card(tile, 92);
+    r.box = card(tile, 108);
     lv_obj_set_flex_flow(r.box, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(r.box, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_all(r.box, 8, 0);
+    lv_obj_set_style_pad_all(r.box, 6, 0);
     lv_obj_set_style_pad_column(r.box, 6, 0);
     // Number sits inline with the first headline line; the rest of the
     // headline wraps beneath it.
     r.idx = label(r.box, "", &lv_font_montserrat_14, kAccent);
-    lv_obj_set_width(r.idx, 20);
-    r.title = label(r.box, "", &lv_font_montserrat_12, kText);
+    lv_obj_set_width(r.idx, 18);
+    r.title = label(r.box, "", &lv_font_montserrat_14, kText);
     lv_obj_set_width(r.title, lv_pct(100));
     lv_obj_set_flex_grow(r.title, 1);
     lv_label_set_long_mode(r.title, LV_LABEL_LONG_WRAP);
@@ -123,6 +124,14 @@ void NewsPage::build(lv_obj_t* tile) {
   lv_obj_set_width(emptyMsg_, lv_pct(100));
   lv_obj_set_style_text_align(emptyMsg_, LV_TEXT_ALIGN_CENTER, 0);
   built_ = true;
+}
+
+void NewsPage::setOpenDetailCallback(void (*cb)(int idx)) { g_openNews = cb; }
+
+void NewsPage::onRowTap(lv_event_t* e) {
+  if (g_openNews == nullptr) return;
+  int idx = (int)(intptr_t)lv_event_get_user_data(e);
+  g_openNews(idx);
 }
 
 void NewsPage::refresh() {

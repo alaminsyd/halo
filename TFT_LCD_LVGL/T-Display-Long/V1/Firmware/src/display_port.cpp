@@ -154,7 +154,8 @@ void pushFrame(const uint16_t* frame) {
   sendCmd(0x2B, raset, 4);
 
   // One window for the whole glass. Later chunks continue that write; opening
-  // a new window every few rows left a stripe on each boundary.
+  // a new window every few rows left a stripe on each boundary, and partial
+  // windows tear against the panel scanout (header/time strip tearing).
   csLow();
   bool first = true;
   for (int y = 0; y < HALO_LCD_H; y += kBandRows) {
