@@ -45,7 +45,11 @@ class HaloScanner(BaseHaScanner):
 
     @callback
     def report(self, mac: str, rssi: int, raw: bytes) -> None:
-        self._async_on_raw_advertisement(mac, rssi, raw, {}, monotonic_time_coarse())
+        # HA's Bluetooth stack keys devices by uppercase MAC (BlueZ / ESPHome
+        # proxies use that form). HALO's scan table reports lowercase, which
+        # created a second address for the same device and duplicate
+        # discovery flows for already-configured integrations (victron_ble).
+        self._async_on_raw_advertisement(mac.upper(), rssi, raw, {}, monotonic_time_coarse())
 
     # BaseHaScanner leaves these to subclasses; _previous_service_info is
     # maintained by _async_on_raw_advertisement.
